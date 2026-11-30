@@ -45,7 +45,7 @@ npx wrangler login
 Create the database and KV namespace, then paste the printed ids into `wrangler.jsonc` (`"database_id"` under `d1_databases`, `"id"` under `kv_namespaces`):
 
 ```bash
-npx wrangler d1 create portfolio
+npx wrangler d1 create portfoliotracker
 npx wrangler kv namespace create CACHE
 ```
 

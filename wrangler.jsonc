@@ -8,12 +8,15 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  // Before deploying: run `npx wrangler d1 create portfolio` and `npx wrangler kv namespace create CACHE`
-  // and add the printed ids as "database_id" / "id" below (see README.md). Local dev works without them.
   "d1_databases": [
-    { "binding": "DB", "database_name": "portfolio", "migrations_dir": "migrations" }
+    {
+      "binding": "DB",
+      "database_name": "portfoliotracker",
+      "database_id": "129880e6-caea-4fe6-9172-71ebc6bb9deb",
+      "migrations_dir": "migrations"
+    }
   ],
-  "kv_namespaces": [{ "binding": "CACHE" }],
+  "kv_namespaces": [{ "binding": "CACHE", "id": "8fa96c0be6484bd3854580a7597b5e4e" }],
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
     "RP_NAME": "Portfolio",

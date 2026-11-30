@@ -7,8 +7,8 @@
     "build": "tsc -b && vite build",
     "preview": "npm run build && vite preview",
     "deploy": "npm run build && wrangler deploy",
-    "db:migrate:local": "wrangler d1 migrations apply portfolio --local",
-    "db:migrate:remote": "wrangler d1 migrations apply portfolio --remote",
+    "db:migrate:local": "wrangler d1 migrations apply portfoliotracker --local",
+    "db:migrate:remote": "wrangler d1 migrations apply portfoliotracker --remote",
     "typecheck": "tsc -b",
     "cf-typegen": "wrangler types"
   },

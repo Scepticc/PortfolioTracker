@@ -19,6 +19,8 @@ export interface Quote {
   changePct: number;
   time: number;
   spark: number[];
+  /** True when live prices were unavailable and this is the last known price. */
+  stale?: boolean;
 }
 
 export interface Series {
@@ -45,10 +47,10 @@ export const YF = "https://query1.finance.yahoo.com";
 const RANGE_MAP: Record<Range, { range: string; interval: string; ttl: number }> = {
   "1D": { range: "1d", interval: "5m", ttl: 120 },
   "1W": { range: "5d", interval: "30m", ttl: 600 },
-  "1M": { range: "1mo", interval: "1d", ttl: 3600 },
-  "3M": { range: "3mo", interval: "1d", ttl: 3600 },
-  "1Y": { range: "1y", interval: "1d", ttl: 3600 },
-  "2Y": { range: "2y", interval: "1d", ttl: 3600 },
+  "1M": { range: "1mo", interval: "1d", ttl: 3 * 3600 },
+  "3M": { range: "3mo", interval: "1d", ttl: 3 * 3600 },
+  "1Y": { range: "1y", interval: "1d", ttl: 3 * 3600 },
+  "2Y": { range: "2y", interval: "1d", ttl: 3 * 3600 },
   ALL: { range: "max", interval: "1wk", ttl: 6 * 3600 },
 };
 
@@ -68,11 +70,63 @@ export function normCurrency(cur: string | undefined): { currency: string; facto
   return { currency: cur.toUpperCase(), factor: 1 };
 }
 
-export async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
-  const hit = await env.CACHE.get(key, "json");
-  if (hit) return hit as T;
-  const val = await fn();
-  await env.CACHE.put(key, JSON.stringify(val), { expirationTtl: Math.max(60, ttl) });
+// ---------- caching ----------
+// Three tiers, cheapest first, so we stay inside the KV free tier (1,000 writes/day):
+//  1. in-memory (per Worker instance)
+//  2. Cloudflare's edge cache (Cache API, free & unlimited; a no-op on *.workers.dev)
+//  3. KV, only for long-lived data (> 6 h) or when `durable` is set
+// A failed cache write never fails the request.
+const mem = new Map<string, { exp: number; val: unknown }>();
+const SHORT_TTL = 6 * 3600;
+const cacheUrl = (key: string) => `https://cache.vantage.internal/${encodeURIComponent(key)}`;
+
+function memGet<T>(key: string): T | undefined {
+  const e = mem.get(key);
+  if (!e) return undefined;
+  if (e.exp < Date.now()) { mem.delete(key); return undefined; }
+  return e.val as T;
+}
+function memSet(key: string, val: unknown, ttl: number) {
+  if (mem.size > 800) mem.delete(mem.keys().next().value as string);
+  mem.set(key, { exp: Date.now() + ttl * 1000, val });
+}
+const edge = () => (typeof caches !== "undefined" ? (caches as unknown as { default: Cache }).default : null);
+
+const SOURCE: Record<string, string> = { q: "prices", h2: "history", d: "history", s: "search", news: "news", div: "dividends", quant: "quant" };
+let reportError: ((env: Env, source: string, msg: string) => Promise<void>) | null = null;
+/** Lets the health module record failures without a circular import. */
+export const setErrorReporter = (fn: typeof reportError) => { reportError = fn; };
+
+export async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T>, opts: { durable?: boolean } = {}): Promise<T> {
+  const m = memGet<T>(key);
+  if (m !== undefined) return m;
+  const useKv = opts.durable || ttl > SHORT_TTL;
+  const ec = edge();
+  try {
+    if (useKv) {
+      const hit = await env.CACHE.get(key, "json");
+      if (hit !== null) { memSet(key, hit, Math.min(ttl, 300)); return hit as T; }
+    } else if (ec) {
+      const res = await ec.match(cacheUrl(key));
+      if (res) { const v = (await res.json()) as T; memSet(key, v, Math.min(ttl, 300)); return v; }
+    }
+  } catch { /* cache read problems fall through to a fresh fetch */ }
+
+  let val: T;
+  try {
+    val = await fn();
+  } catch (e) {
+    const src = SOURCE[key.split(":")[0]] ?? "other";
+    reportError?.(env, src, (e as Error).message).catch(() => {});
+    throw e;
+  }
+  memSet(key, val, ttl);
+  try {
+    if (useKv) await env.CACHE.put(key, JSON.stringify(val), { expirationTtl: Math.max(60, ttl) });
+    else if (ec) await ec.put(cacheUrl(key), new Response(JSON.stringify(val), { headers: { "Content-Type": "application/json", "Cache-Control": `max-age=${Math.max(60, ttl)}` } }));
+  } catch (e) {
+    reportError?.(env, "kv", `cache write failed: ${(e as Error).message}`).catch(() => {});
+  }
   return val;
 }
 
@@ -176,6 +230,31 @@ export async function getQuote(env: Env, symbol: string): Promise<Quote> {
       time: now, spark: s.c.filter((_, i) => i % 6 === 0),
     };
   }
+  try {
+    const q = await liveQuote(env, symbol);
+    rememberQuote(env, q);
+    return q;
+  } catch (e) {
+    // Live source down or blocked: fall back to the last known price so the app keeps working.
+    const last = await env.DB.prepare("SELECT data FROM last_prices WHERE symbol = ?").bind(symbol).first<{ data: string }>().catch(() => null);
+    if (last) {
+      try { return { ...(JSON.parse(last.data) as Quote), stale: true }; } catch { /* corrupt row: ignore */ }
+    }
+    throw e;
+  }
+}
+
+const remembered = new Map<string, number>();
+/** Keep the last good quote per symbol in D1 (at most every 10 minutes per symbol). */
+function rememberQuote(env: Env, q: Quote) {
+  const now = Date.now();
+  if (now - (remembered.get(q.symbol) ?? 0) < 10 * 60_000) return;
+  remembered.set(q.symbol, now);
+  env.DB.prepare("INSERT INTO last_prices (symbol, data, at) VALUES (?, ?, ?) ON CONFLICT(symbol) DO UPDATE SET data = excluded.data, at = excluded.at")
+    .bind(q.symbol, JSON.stringify({ ...q, spark: q.spark.slice(-30) }), now).run().catch(() => {});
+}
+
+async function liveQuote(env: Env, symbol: string): Promise<Quote> {
   return cached(env, `q:${symbol}`, 60, async () => {
     const r = await yfChart(symbol, "range=1d&interval=15m");
     const meta = r.meta;
@@ -263,7 +342,7 @@ export async function getFx(env: Env, currencies: string[]): Promise<Record<stri
   const quotes = await getQuotes(env, need.map(fxSymbol));
   const usdPer = (c: string) => (c === "USD" ? 1 : quotes[fxSymbol(c)]?.price);
   const eurUsd = usdPer("EUR");
-  if (!eurUsd) throw new Error("FX unavailable");
+  if (!eurUsd) throw new Error("Exchange rates unavailable (live source down and no earlier rate saved yet)");
   const out: Record<string, { usd: number; eur: number }> = {};
   for (const c of ["USD", ...need]) {
     const u = usdPer(c);
@@ -287,7 +366,8 @@ export async function search(env: Env, q: string): Promise<SearchResult[]> {
       .filter(([s, m]) => !s.includes("=X") && (s.toLowerCase().includes(ql) || m.name.toLowerCase().includes(ql)))
       .map(([s, m]) => ({ symbol: s, name: m.name, type: m.type, exchange: m.exchange }));
   }
-  return cached(env, `s:${q.toLowerCase()}`, 86_400, async () => {
+  // Search-as-you-type creates many keys: keep it out of KV (edge cache only).
+  return cached(env, `s:${q.toLowerCase()}`, SHORT_TTL, async () => {
     const res = await fetch(`${YF}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=12&newsCount=0&listsCount=0`, {
       headers: { "User-Agent": UA, Accept: "application/json" },
     });

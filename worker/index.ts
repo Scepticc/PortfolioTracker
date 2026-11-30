@@ -11,6 +11,7 @@ import { push } from "./push";
 import { ensureSchema } from "./schema";
 import { autoBackup, backup } from "./backup";
 import { dailyQuant, quant } from "./quant";
+import { health, recordError, recordOk } from "./health";
 import { verifyAccessJwt } from "./lib/access";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -66,6 +67,7 @@ priv.route("/news", news);
 priv.route("/push", push);
 priv.route("/backup", backup);
 priv.route("/quant", quant);
+priv.route("/health", health);
 app.route("/", priv);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
@@ -78,11 +80,18 @@ export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     await ensureSchema(env);
+    // Each job reports its own success/failure to the health log (shown in Account → Data health).
+    const job = (name: string, p: Promise<unknown>) =>
+      p.then(() => recordOk(env, `cron:${name}`)).catch((e) => {
+        console.error(`${name} failed`, e);
+        return recordError(env, `cron:${name}`, (e as Error).message);
+      });
     ctx.waitUntil(
       Promise.all([
-        evaluateAlerts(env),
-        autoBackup(env).catch((e) => console.error("auto backup failed", e)),
-        dailyQuant(env).catch((e) => console.error("quant run failed", e)),
+        recordOk(env, "cron"),
+        job("alerts", evaluateAlerts(env)),
+        job("backup", autoBackup(env)),
+        job("quant", dailyQuant(env)),
         // Housekeeping: drop expired sessions and old audit entries.
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run(),
         env.DB.prepare("DELETE FROM audit_log WHERE at < ?").bind(Date.now() - 180 * 86_400_000).run(),

@@ -114,6 +114,14 @@ export function Portfolio() {
 
       {!desktop && <ViewSwitch value="overview" />}
 
+      {(data.stale?.length ?? 0) > 0 && (
+        <div className="stale-banner" role="status">
+          Live prices are unavailable for {data.stale!.length === data.holdings.length ? "all assets" : data.stale!.map((x) => ticker(x.symbol)).join(", ")}.
+          Showing the last known prices (from {new Date(Math.min(...data.stale!.map((x) => x.time))).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}).{" "}
+          <a href="#/account" className="link small">Check data health</a>
+        </div>
+      )}
+
       <section className="summary" aria-label="Summary">
         <div className="sum-total">
           {desktop && <span className="label">Total value</span>}

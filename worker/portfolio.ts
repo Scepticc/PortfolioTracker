@@ -79,7 +79,11 @@ async function buildPortfolio(env: Env) {
   const symbols = [...bySym.keys()];
   const [quotes, fx] = await Promise.all([
     getQuotes(env, symbols),
-    getFx(env, [...symbols.map((s) => assets.get(s)!.currency), ...cashRows.map((r) => r.currency)]),
+    getFx(env, [...symbols.map((s) => assets.get(s)!.currency), ...cashRows.map((r) => r.currency)]).catch((e) => {
+      // Nothing to value yet: don't fail the page just because rates are unavailable.
+      if (!symbols.length && !cashRows.length) return { USD: { usd: 1, eur: 1 / 1.08 }, EUR: { usd: 1.08, eur: 1 } } as Record<string, { usd: number; eur: number }>;
+      throw e;
+    }),
   ]);
   const totals = { value: m(), cost: m(), day: m(), realized: m(), unrealized: m(), cash: m() };
   type B = { name: string; value: Money; cost: Money; cash: Money; holdings: number; txs: number };
@@ -159,6 +163,8 @@ async function buildPortfolio(env: Env) {
     },
     eurUsd: fx.EUR.usd,
     updatedAt: Date.now(),
+    // Assets shown with last known (not live) prices, and when those were taken.
+    stale: Object.values(quotes).filter((q) => q.stale).map((q) => ({ symbol: q.symbol, time: q.time })),
   };
 }
 

@@ -23,6 +23,19 @@ async function upgrade(env: Env) {
       UNIQUE (broker, currency)
     )`,
   ));
+  // v4: data-source health (last success / last error per source, cron heartbeats).
+  stmts.push(env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS health (
+      source TEXT PRIMARY KEY,
+      last_ok INTEGER,
+      last_err INTEGER,
+      err_msg TEXT,
+      err_count INTEGER NOT NULL DEFAULT 0,
+      ms INTEGER
+    )`,
+  ));
+  // v4: last known good quote per symbol (fallback when live prices are unavailable).
+  stmts.push(env.DB.prepare("CREATE TABLE IF NOT EXISTS last_prices (symbol TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL)"));
   await env.DB.batch(stmts);
 
   // v3: alerts can be "quant agents" (condition quant_buy). SQLite can't alter a CHECK

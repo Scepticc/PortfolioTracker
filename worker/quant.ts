@@ -94,6 +94,7 @@ function stats(xs: number[]) {
 }
 
 export async function analyze(env: Env, symbol: string, name: string, type: string, currency: string) {
+  // Durable: alerts read this KV entry directly. ~4 writes/day per asset.
   return cached(env, `quant:v1:${symbol}`, 6 * 3600, async () => {
     const benchSym = type === "crypto" ? (symbol === "BTC-USD" ? "^GSPC" : "BTC-USD") : "^GSPC";
     const [s, b] = await Promise.all([getHistory(env, symbol, "2Y"), getHistory(env, benchSym, "2Y").catch(() => null)]);
@@ -161,7 +162,7 @@ export async function analyze(env: Env, symbol: string, name: string, type: stri
       backtest: { horizon: HORIZON, buy: stats(fwdBuy), strong: stats(fwdStrong), all: stats(fwdAll) },
       chart: { t: s.t.slice(-tail), c: c.slice(-tail), s50: x.s50.slice(-tail), s200: x.s200.slice(-tail), up: x.up.slice(-tail), lo: x.lo.slice(-tail) },
     };
-  });
+  }, { durable: true });
 }
 export type QuantResult = NonNullable<Awaited<ReturnType<typeof analyze>>>;
 

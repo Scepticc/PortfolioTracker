@@ -1,6 +1,7 @@
 // Push notification subscriptions (one per device) and delivery.
 import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
+import { recordError, recordOk } from "./health";
 import { generateVapidKeys, sendPush, type PushMessage, type PushSubscriptionJSON, type VapidKeys } from "./lib/webpush";
 
 type StoredSub = PushSubscriptionJSON & { device: string; created: number };
@@ -36,6 +37,9 @@ export async function pushAll(env: Env, msg: PushMessage) {
   }));
   const gone = new Set(results.filter((r) => r.status === 404 || r.status === 410).map((r) => r.endpoint));
   if (gone.size) await env.CACHE.put(SUBS, JSON.stringify(list.filter((s) => !gone.has(s.endpoint))));
+  const failed = results.filter((r) => !(r.status >= 200 && r.status < 300) && r.status !== 404 && r.status !== 410);
+  if (failed.length) await recordError(env, "push", failed.map((f) => `${f.device}: ${"error" in f && f.error ? f.error : `HTTP ${f.status}`}`).join("; ")).catch(() => {});
+  else if (results.length) await recordOk(env, "push").catch(() => {});
   return results.map((r) => ({ device: r.device, status: r.status, ok: r.status >= 200 && r.status < 300, error: "error" in r ? r.error : undefined }));
 }
 

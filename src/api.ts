@@ -24,6 +24,7 @@ export interface Portfolio {
   brokers: BrokerSummary[];
   eurUsd: number;
   updatedAt: number;
+  stale?: { symbol: string; time: number }[];
 }
 export interface HistoryPoint { t: number; usd: number; eur: number }
 export interface Series { t: number[]; c: number[]; o?: number[]; h?: number[]; l?: number[]; v?: number[]; currency: string }
@@ -100,6 +101,12 @@ export interface QuantItem {
 }
 export interface QStat { n: number; avg: number | null; win: number | null }
 
+export interface HealthReport {
+  mock: boolean; checkedAt: number; telegram: boolean; access: boolean;
+  probes: { source: string; label: string; ok: boolean; ms: number; detail: string; warn?: boolean }[];
+  log: { source: string; last_ok: number | null; last_err: number | null; err_msg: string | null; err_count: number; ms: number | null }[];
+}
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -166,6 +173,8 @@ export const api = {
   quantList: () => req<{ settings: { includeHeld: boolean; notify: boolean }; items: { symbol: string; name: string; type: AssetType; watched: boolean; held: boolean }[] }>("/quant"),
   quantItem: (s: string) => req<QuantItem>(`/quant/item/${encodeURIComponent(s)}`),
   quantSettings: (b: { includeHeld?: boolean; notify?: boolean }) => req<{ includeHeld: boolean; notify: boolean }>("/quant/settings", { method: "PUT", json: b }),
+  health: () => req<HealthReport>("/health"),
+  clearHealth: () => req("/health/clear", { method: "POST", json: {} }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, type Tx } from "../api";
+import { api, type HealthReport, type Tx } from "../api";
 import { useApp } from "../context";
 import { ago, dateTime, money, qty, ticker } from "../format";
 import { biometricLabel, defaultPasskeyName, passkeysSupported, registerPasskey } from "../auth";
@@ -7,7 +7,7 @@ import { Card, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
 import { PinPad } from "../components/PinPad";
 import { QR } from "./Lock";
 import {
-  IChevron, IClock, IEdit, IGrid, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
+  IChevron, IClock, IEdit, IGrid, IPulse, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
 } from "../components/Icons";
 
 function Row({ icon, label, value, onClick, children }: { icon: ReactNode; label: ReactNode; value?: ReactNode; onClick?: () => void; children?: ReactNode }) {
@@ -33,7 +33,7 @@ export function Account() {
   const [passkeys, setPasskeys] = useState<Awaited<ReturnType<typeof api.passkeys>>>([]);
   const [sessions, setSessions] = useState<Awaited<ReturnType<typeof api.sessions>>>([]);
   const [txs, setTxs] = useState<Tx[] | null>(null);
-  const [sheet, setSheet] = useState<null | "history" | "password" | "log" | "pin" | "totp">(null);
+  const [sheet, setSheet] = useState<null | "history" | "password" | "log" | "pin" | "totp" | "health">(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -112,6 +112,7 @@ export function Account() {
               <Row icon={<IKey size={16} />} label="Password" value="Change" onClick={() => setSheet("password")} />
               <Row icon={<IShield size={16} />} label="Two-factor code" value={status.totp !== false ? "On" : "Off"} onClick={() => setSheet("totp")} />
               <Row icon={<IHistory size={16} />} label="Security log" value="View" onClick={() => setSheet("log")} />
+              <Row icon={<IPulse size={16} />} label="Data health" value="Check" onClick={() => setSheet("health")} />
             </ul>
           </Card>
 
@@ -161,6 +162,7 @@ export function Account() {
       </Sheet>
       <PasswordSheet open={sheet === "password"} onClose={() => setSheet(null)} />
       <LogSheet open={sheet === "log"} onClose={() => setSheet(null)} />
+      <HealthSheet open={sheet === "health"} onClose={() => setSheet(null)} />
       <TotpSheet open={sheet === "totp"} on={status.totp !== false} onClose={() => { setSheet(null); refreshStatus(); }} />
       <PinSheet open={sheet === "pin"} hasPin={!!status.pin} onClose={() => { setSheet(null); refreshStatus(); }} />
     </div>
@@ -360,5 +362,72 @@ function BackupCard() {
       <ErrorNote error={err} />
       <p className="hint">Backups contain your transactions, alerts, watchlist, cash and targets, not your password, PIN or passkeys. Keep the downloaded file somewhere safe.</p>
     </Card>
+  );
+}
+
+const LOG_LABEL: Record<string, string> = {
+  prices: "Stock prices", "prices-eu": "European ETF prices", crypto: "Crypto prices", fx: "Exchange rates", benchmarks: "Benchmarks",
+  history: "Price history", search: "Search", news: "News", dividends: "Dividends", kraken: "Order book", quant: "Quant analysis",
+  push: "Push notifications", kv: "Cache (KV)", db: "Database", cron: "Scheduled jobs (every 5 min)",
+  "cron:alerts": "Agents check", "cron:backup": "Weekly backup", "cron:quant": "Daily quant run",
+};
+
+function HealthSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [rep, setRep] = useState<HealthReport | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<unknown>(null);
+  const run = () => { setBusy(true); setErr(null); api.health().then(setRep).catch(setErr).finally(() => setBusy(false)); };
+  useEffect(() => { if (open) run(); }, [open]);
+  const bad = rep?.probes.filter((p) => !p.ok).length ?? 0;
+  const slow = rep?.probes.filter((p) => p.ok && p.warn).length ?? 0;
+  const recentErrors = (rep?.log ?? []).filter((l) => l.last_err && (!l.last_ok || l.last_err > l.last_ok));
+  const cron = rep?.log.find((l) => l.source === "cron");
+  const cronStale = !cron?.last_ok || Date.now() - cron.last_ok > 20 * 60_000;
+
+  return (
+    <Sheet open={open} onClose={onClose} title="Data health" wide>
+      {!rep ? <div className="center"><Spinner /></div> : (
+        <div className="stack">
+          <div className={`health-summary ${bad ? "bad" : slow || recentErrors.length || cronStale ? "warn" : "good"}`}>
+            <b>{bad ? `${bad} source${bad === 1 ? "" : "s"} failing` : recentErrors.length ? "Working now, with recent errors" : "Everything is working"}</b>
+            <span className="small">Checked {new Date(rep.checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}{rep.mock ? " · mock data mode" : ""}</span>
+          </div>
+          <ul className="list health-list">
+            {rep.probes.map((p) => (
+              <li key={p.source} className="row">
+                <span className={`hdot ${!p.ok ? "bad" : p.warn ? "warn" : "good"}`} aria-label={!p.ok ? "failing" : p.warn ? "slow" : "ok"} />
+                <span className="row-main"><b>{p.label}</b><span className={p.ok ? "muted" : "down"}>{p.detail}</span></span>
+                <span className="muted small mono">{p.ms} ms</span>
+              </li>
+            ))}
+            <li className="row">
+              <span className={`hdot ${cronStale ? "warn" : "good"}`} />
+              <span className="row-main"><b>Scheduled jobs</b><span className="muted">{cron?.last_ok ? `last ran ${ago(cron.last_ok)} (runs every 5 min)` : "no run recorded yet: runs every 5 minutes once deployed"}</span></span>
+            </li>
+            <li className="row">
+              <span className={`hdot ${rep.access ? "good" : "warn"}`} />
+              <span className="row-main"><b>Cloudflare Access</b><span className="muted">{rep.access ? "verified on every request" : "not configured (recommended extra lock, see README)"}</span></span>
+            </li>
+          </ul>
+          {rep.log.some((l) => l.err_count > 0) && (
+            <>
+              <div className="section-head"><span className="label">RECENT ERRORS FROM REAL USE</span>
+                <button type="button" className="link small" onClick={() => api.clearHealth().then(run)}>Clear</button></div>
+              <ul className="list health-list">
+                {rep.log.filter((l) => l.err_count > 0).map((l) => (
+                  <li key={l.source} className="row">
+                    <span className={`hdot ${l.last_ok && l.last_err && l.last_ok > l.last_err ? "warn" : "bad"}`} />
+                    <span className="row-main"><b>{LOG_LABEL[l.source] ?? l.source} · {l.err_count}×</b><span className="muted">{l.err_msg}</span></span>
+                    <span className="muted small">{l.last_err ? ago(l.last_err) : ""}{l.last_ok ? ` · ok ${ago(l.last_ok)}` : ""}</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <button type="button" className="secondary big" disabled={busy} onClick={run}>{busy ? <Spinner /> : null} Run check again</button>
+        </div>
+      )}
+      <ErrorNote error={err} />
+    </Sheet>
   );
 }

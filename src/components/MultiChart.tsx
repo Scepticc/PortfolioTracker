@@ -46,16 +46,19 @@ function useWidth() {
 
 export function MultiChart({
   t, series = [], bands = [], candles, height = 220, yFmt, xFmt, hover, onHover, zero, guides = [],
-  yDomain, showX = true, title, logScale,
+  yDomain, showX = true, title, logScale, pickMode, onPick, pickFmt,
 }: {
   t: number[]; series?: MSeries[]; bands?: Band[]; candles?: Candles; height?: number;
   yFmt: (v: number) => string; xFmt: (t: number) => string;
   hover: number | null; onHover: (i: number | null) => void;
   zero?: boolean; guides?: { v: number; label?: string; color?: string }[];
   yDomain?: [number, number]; showX?: boolean; title?: ReactNode; logScale?: boolean;
+  /** Click-to-pick a value on the y axis (e.g. to place a price alert). */
+  pickMode?: boolean; onPick?: (v: number) => void; pickFmt?: (v: number) => string;
 }) {
   const [ref, W] = useWidth();
   const [inside, setInside] = useState(false);
+  const [pickY, setPickY] = useState<number | null>(null);
   const n = t.length;
   const padR = 58, padT = 8, padB = showX ? 20 : 6;
   const plotW = Math.max(10, W - padR), plotH = height - padT - padB;
@@ -76,7 +79,11 @@ export function MultiChart({
     const f = (v: number) => (useLog ? Math.log(v) : v);
     const y = (v: number) => padT + (1 - (f(v) - f(lo)) / (f(hi) - f(lo))) * plotH;
     const x = (i: number) => (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
-    return { lo, hi, x, y, ticks: niceTicks(lo, hi, Math.max(2, Math.round(plotH / 45))) };
+    const inv = (py: number) => {
+      const f01 = 1 - (py - padT) / plotH;
+      return useLog ? Math.exp(Math.log(lo) + f01 * (Math.log(hi) - Math.log(lo))) : lo + f01 * (hi - lo);
+    };
+    return { lo, hi, x, y, inv, ticks: niceTicks(lo, hi, Math.max(2, Math.round(plotH / 45))) };
   }, [series, bands, candles, guides, zero, yDomain, plotW, plotH, n, logScale]);
 
   if (n < 2) return <div ref={ref} className="mc-empty" style={{ height }}>Not enough data</div>;
@@ -120,11 +127,22 @@ export function MultiChart({
       {title && <div className="mc-title">{title}</div>}
       <div
         ref={ref}
-        className="mc-plot"
+        className={`mc-plot ${pickMode ? "picking" : ""}`}
         style={{ height }}
-        onMouseMove={(e) => { setInside(true); move(e.clientX); }}
-        onMouseLeave={() => { setInside(false); onHover(null); }}
-        onTouchStart={(e) => { setInside(true); move(e.touches[0].clientX); }}
+        onMouseMove={(e) => {
+          setInside(true); move(e.clientX);
+          if (pickMode) setPickY(e.clientY - ref.current!.getBoundingClientRect().top);
+        }}
+        onMouseLeave={() => { setInside(false); onHover(null); setPickY(null); }}
+        onClick={(e) => {
+          if (!pickMode || !onPick) return;
+          const py = e.clientY - ref.current!.getBoundingClientRect().top;
+          if (py >= padT && py <= padT + plotH) onPick(geo.inv(py));
+        }}
+        onTouchStart={(e) => {
+          setInside(true); move(e.touches[0].clientX);
+          if (pickMode) setPickY(e.touches[0].clientY - ref.current!.getBoundingClientRect().top);
+        }}
         onTouchMove={(e) => move(e.touches[0].clientX)}
         onTouchEnd={() => { setInside(false); onHover(null); }}
       >
@@ -197,6 +215,13 @@ export function MultiChart({
                 const v = s.values[hi];
                 return v === null || !Number.isFinite(v) ? null : <circle key={s.name} cx={x(hi)} cy={y(v)} r="3" fill={s.color} stroke="#000" strokeWidth="1.5" />;
               })}
+            </g>
+          )}
+          {pickMode && pickY !== null && pickY >= padT && pickY <= padT + plotH && (
+            <g className="mc-pick">
+              <line x1="0" x2={plotW} y1={pickY} y2={pickY} />
+              <rect x={plotW + 2} y={pickY - 9} width={padR - 4} height="18" rx="4" />
+              <text x={plotW + 6} y={pickY + 4}>{(pickFmt ?? yFmt)(geo.inv(pickY))}</text>
             </g>
           )}
           {showX && xTicks.map((i, k) => (

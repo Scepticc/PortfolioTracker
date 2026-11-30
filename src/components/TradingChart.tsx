@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Series } from "../api";
-import { compact, money } from "../format";
+import { compact, money, priceDecimals } from "../format";
+import { IBell } from "./Icons";
 import { bollinger, macd, rsi, sma } from "../indicators";
 import { Legend, MultiChart, type MSeries } from "./MultiChart";
 
@@ -13,9 +14,13 @@ function load(): Record<Toggle, boolean> {
   try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem("indicators") ?? "{}") }; } catch { return DEFAULTS; }
 }
 
-export function TradingChart({ s: full, from, xFmt, guides = [], height = 260 }: {
+export function TradingChart({ s: full, from, xFmt, guides = [], height = 260, onAlert }: {
   s: Series; from?: number; xFmt: (t: number) => string; guides?: { v: number; label: string }[]; height?: number;
+  /** Called with a price when the user places an alert on the chart. */
+  onAlert?: (price: number) => Promise<void>;
 }) {
+  const [picking, setPicking] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [mode, setMode] = useState<"candles" | "line">("candles");
   const [on, setOn] = useState(load);
@@ -68,6 +73,11 @@ export function TradingChart({ s: full, from, xFmt, guides = [], height = 260 }:
           <button type="button" className={mode === "candles" ? "on" : ""} aria-pressed={mode === "candles"} disabled={!hasOhlc} onClick={() => setMode("candles")}>Candles</button>
           <button type="button" className={mode === "line" ? "on" : ""} aria-pressed={mode === "line"} onClick={() => setMode("line")}>Line</button>
         </div>
+        {onAlert && (
+          <button type="button" className={`ghost small alert-tool ${picking ? "on" : ""}`} aria-pressed={picking} onClick={() => { setPicking((p) => !p); setNote(null); }}>
+            <IBell size={13} /> {picking ? "Tap the chart at your price…" : "Add alert"}
+          </button>
+        )}
         <Legend
           onToggle={(k) => toggle(k as Toggle)}
           items={(Object.keys(LABELS) as Toggle[]).filter((k) => k !== "volume" || hasVol).map((k) => ({
@@ -89,7 +99,16 @@ export function TradingChart({ s: full, from, xFmt, guides = [], height = 260 }:
         bands={on.boll ? [{ upper: ind.boll.upper, lower: ind.boll.lower, color: "rgba(191,90,242,.08)" }] : []}
         guides={guides.map((g) => ({ ...g, color: "#ff8a80" }))}
         yFmt={(v) => compact(v, cur)} xFmt={xFmt} showX={!(on.volume && hasVol) && !on.rsi && !on.macd}
+        pickMode={picking} pickFmt={(v) => money(v, cur, { decimals: priceDecimals(v) })}
+        onPick={async (v) => {
+          const d = priceDecimals(v);
+          const price = Math.round(v * 10 ** d) / 10 ** d;
+          setPicking(false);
+          try { await onAlert?.(price); setNote(`Alert set at ${money(price, cur, { decimals: d })}`); }
+          catch (e) { setNote(e instanceof Error ? e.message : "Could not create alert"); }
+        }}
       />
+      {note && <p className="small muted">{note}</p>}
       {on.volume && hasVol && (
         <MultiChart
           t={s.t} height={64} hover={hover} onHover={setHover} yFmt={(v) => compact(v)} xFmt={xFmt} showX={!on.rsi && !on.macd}

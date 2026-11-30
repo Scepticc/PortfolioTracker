@@ -30,6 +30,9 @@ export interface RiskStats {
 }
 export type Analytics = { empty: true } | {
   empty: false; range: Range; t: number[];
+  pnl: Dual<number[]>; ret: Dual<number[]>; fxEffect: Dual<number[]>; priceEffect: Dual<number[]>;
+  fxByCurrency: ({ currency: string } & Dual<number | null>)[];
+  allocByType: { stock: number[]; etf: number[]; crypto: number[] };
   value: Dual<number[]>; invested: Dual<number[]>; twr: Dual<number[]>; drawdown: Dual<number[]>;
   benchmarks: ({ symbol: string; name: string } & Dual<(number | null)[]>)[];
   monthly: ({ y: number; m: number } & Dual<number | null>)[];
@@ -61,6 +64,12 @@ export interface FlowData {
   largest: { p: number; v: number; t: number; side: "buy" | "sell" }[];
   tape: { p: number; v: number; t: number; side: "buy" | "sell" }[];
 }
+
+export interface Box3Year {
+  year: number; date: number; estimate: boolean; totalEur: number; complete: boolean;
+  items: { symbol: string; name: string; type: AssetType; qty: number; eur: number | null; usd: number | null }[];
+}
+export type Targets = { mode: "type" | "asset"; weights: Record<string, number> };
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -108,6 +117,9 @@ export const api = {
     req("/alerts", { method: "POST", json: a }),
   setAlert: (id: number, status: "watching" | "paused") => req(`/alerts/${id}`, { method: "PATCH", json: { status } }),
   deleteAlert: (id: number) => req(`/alerts/${id}`, { method: "DELETE" }),
+  box3: () => req<{ years: Box3Year[] }>("/plan/box3"),
+  targets: () => req<Targets>("/plan/targets"),
+  saveTargets: (t: Targets) => req("/plan/targets", { method: "PUT", json: t }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

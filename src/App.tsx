@@ -6,6 +6,7 @@ import { IAccount, IAgents, IFlow, IMarkets, IPortfolio } from "./components/Ico
 import { Lock, ReauthSheet } from "./screens/Lock";
 import { Portfolio } from "./screens/Portfolio";
 import { Analytics } from "./screens/Analytics";
+import { Plan } from "./screens/Plan";
 import { Markets } from "./screens/Markets";
 import { Flow } from "./screens/Flow";
 import { Agents } from "./screens/Agents";
@@ -13,7 +14,7 @@ import { Account } from "./screens/Account";
 import { AssetDetail } from "./screens/AssetDetail";
 import { TxSheet } from "./screens/TxSheet";
 import { Spinner } from "./components/ui";
-import { IChart, IShield } from "./components/Icons";
+import { IChart, IShield, ITarget } from "./components/Icons";
 import { biometricLabel } from "./auth";
 import { useAlerts } from "./hooks";
 
@@ -89,7 +90,7 @@ export default function App() {
 
   const navigate = (p: string) => (location.hash = `/${p}`);
   const [tab, sub] = route;
-  const activeTab = tab === "asset" ? "markets" : tab === "analytics" ? "portfolio" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
+  const activeTab = tab === "asset" ? "markets" : tab === "analytics" || tab === "plan" ? "portfolio" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 
   const ctx = {
     status, currency, hidden, navigate, dataVersion, lock, refreshStatus,
@@ -113,6 +114,10 @@ export default function App() {
             <a key="analytics" href="#/analytics" className={`sub ${tab === "analytics" ? "on" : ""}`} aria-current={tab === "analytics" ? "page" : undefined}>
               <IChart size={17} /> Analytics
             </a>
+          ), (
+            <a key="plan" href="#/plan" className={`sub ${tab === "plan" ? "on" : ""}`} aria-current={tab === "plan" ? "page" : undefined}>
+              <ITarget size={17} /> Plan
+            </a>
           )] : [el]))}
           <div className="sidebar-foot">
             <div className="sec-chip">
@@ -128,7 +133,8 @@ export default function App() {
             activeTab === "flow" ? <Flow initial={sub} /> :
             activeTab === "agents" ? <Agents /> :
             activeTab === "account" ? <Account /> :
-            tab === "analytics" ? <Analytics /> : <Portfolio />}
+            tab === "analytics" ? <Analytics /> :
+            tab === "plan" ? <Plan /> : <Portfolio />}
         </main>
         <nav className="tabbar" aria-label="Tabs">
           {TABS.map(({ id, label, Icon }) => (

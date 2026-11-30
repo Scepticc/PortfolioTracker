@@ -211,3 +211,151 @@ export function RiskScatter({ points, height = 260 }: {
     </div>
   );
 }
+
+// ---------------- Daily P/L calendar ----------------
+export function PnlCalendar({ days, fmt }: { days: { t: number; v: number }[]; fmt: (v: number) => string }) {
+  const [sel, setSel] = useState<{ t: number; v: number } | null>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (scrollRef.current) scrollRef.current.scrollLeft = scrollRef.current.scrollWidth;
+  }, [days.length]);
+  if (!days.length) return <div className="mc-empty" style={{ height: 80 }}>Not enough data</div>;
+  const DAY = 86_400_000;
+  const byDay = new Map(days.map((d) => [Math.floor(d.t / DAY), d]));
+  const first = Math.floor(days[0].t / DAY), last = Math.floor(days[days.length - 1].t / DAY);
+  // Start on the Monday on/before the first day.
+  const dow = (d: number) => (new Date(d * DAY).getUTCDay() + 6) % 7;
+  const start = first - dow(first);
+  const weeks: number[][] = [];
+  for (let d = start; d <= last; d += 7) weeks.push(Array.from({ length: 7 }, (_, i) => d + i));
+  const abs = days.map((d) => Math.abs(d.v)).sort((a, b) => a - b);
+  const scale = abs[Math.floor(abs.length * 0.9)] || 1;
+  const color = (v: number) => {
+    const a = Math.min(1, Math.abs(v) / scale);
+    return v === 0 ? "#1c1c1f" : v > 0 ? `rgba(50,215,75,${0.18 + a * 0.75})` : `rgba(255,69,58,${0.18 + a * 0.75})`;
+  };
+  const up = days.filter((d) => d.v > 0).length, down = days.filter((d) => d.v < 0).length;
+  const best = days.reduce((a, b) => (b.v > a.v ? b : a)), worst = days.reduce((a, b) => (b.v < a.v ? b : a));
+  const dfmt = (t: number) => new Date(t).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  return (
+    <div className="cal">
+      <div className="cal-scroll" ref={scrollRef}>
+        <div className="cal-grid">
+          <div className="cal-days" aria-hidden="true"><span>Mon</span><span /><span>Wed</span><span /><span>Fri</span><span /><span>Sun</span></div>
+          {weeks.map((w, wi) => {
+            const m = new Date(w[0] * DAY);
+            const showMonth = wi === 0 || m.getUTCDate() <= 7;
+            return (
+              <div key={wi} className="cal-week">
+                <span className="cal-month">{showMonth ? MONTHS[m.getUTCMonth()] : ""}</span>
+                {w.map((d) => {
+                  const rec = byDay.get(d);
+                  if (!rec || d < first || d > last) return <span key={d} className="cal-cell empty" />;
+                  return (
+                    <button key={d} type="button" className={`cal-cell ${sel?.t === rec.t ? "sel" : ""}`} style={{ background: color(rec.v) }}
+                      aria-label={`${dfmt(rec.t)}: ${fmt(rec.v)}`} title={`${dfmt(rec.t)}: ${fmt(rec.v)}`} onClick={() => setSel(rec)} />
+                  );
+                })}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <div className="cal-foot">
+        {sel ? <span><b>{dfmt(sel.t)}</b> <span className={sel.v >= 0 ? "up" : "down"}>{fmt(sel.v)}</span></span>
+          : <span className="muted">Tap a day for details</span>}
+        <span className="muted">{up} up · {down} down · best {fmt(best.v)} · worst {fmt(worst.v)}</span>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Sankey: money in → assets → where it is now ----------------
+export function Sankey({ assets, fmt, height = 340 }: {
+  assets: { label: string; invested: number; value: number; sold: number }[]; fmt: (v: number) => string; height?: number;
+}) {
+  const [ref, W] = useSize();
+  const rows = assets.filter((a) => a.invested > 0.005 || a.value > 0.005).map((a) => {
+    const pnl = a.value + a.sold - a.invested;
+    return { ...a, gain: Math.max(0, pnl), loss: Math.max(0, -pnl) };
+  }).sort((a, b) => b.invested + b.gain - (a.invested + a.gain));
+  if (!rows.length) return <div ref={ref} className="mc-empty" style={{ height: 120 }}>No transactions yet</div>;
+
+  const sum = (f: (r: typeof rows[number]) => number) => rows.reduce((s, r) => s + f(r), 0);
+  const left = [
+    { key: "in", label: "Money in", v: sum((r) => r.invested), color: "#8e8e93" },
+    { key: "gain", label: "Gains", v: sum((r) => r.gain), color: "#32d74b" },
+  ].filter((n) => n.v > 0.005);
+  const right = [
+    { key: "value", label: "Value now", v: sum((r) => r.value), color: "#f5f5f7" },
+    { key: "sold", label: "Cashed out", v: sum((r) => r.sold), color: "#0a84ff" },
+    { key: "loss", label: "Losses", v: sum((r) => r.loss), color: "#ff453a" },
+  ].filter((n) => n.v > 0.005);
+  const total = left.reduce((s, n) => s + n.v, 0) || 1;
+  const nodeW = 12, padT = 6, labelW = Math.min(150, W * 0.26);
+  const gap = 8;
+  const maxNodes = Math.max(left.length, rows.length, right.length);
+  const k = (height - padT * 2 - gap * (maxNodes - 1) - 28 * 2) / total;
+  const xL = labelW, xR = W - labelW - nodeW, xM = (xL + xR) / 2;
+  // `slot` reserves room for a two-line label next to small end nodes so labels never overlap.
+  const place = <T extends { v: number }>(nodes: T[], slot = 0) => {
+    const used = nodes.reduce((s, n) => s + Math.max(slot, n.v * k), 0) + gap * (nodes.length - 1);
+    let y = padT + Math.max(0, (height - padT * 2 - used) / 2);
+    return nodes.map((n) => {
+      const h = Math.max(1, n.v * k);
+      const r = { ...n, y: y + Math.max(0, (slot - h) / 2), h };
+      y += Math.max(slot, h) + gap;
+      return r;
+    });
+  };
+  const L = place(left, 28), M = place(rows.map((r) => ({ ...r, v: r.invested + r.gain }))), R = place(right, 28);
+  const outOff = new Map<string, number>(), inOff = new Map<string, number>();
+  const take = (m: Map<string, number>, key: string, h: number) => { const o = m.get(key) ?? 0; m.set(key, o + h); return o; };
+  const band = (x0: number, y0: number, x1: number, y1: number, h: number) => {
+    const c = (x0 + x1) / 2;
+    return `M${x0},${y0}C${c},${y0} ${c},${y1} ${x1},${y1}L${x1},${y1 + h}C${c},${y1 + h} ${c},${y0 + h} ${x0},${y0 + h}Z`;
+  };
+  const links: { d: string; color: string; title: string }[] = [];
+  M.forEach((m, i) => {
+    const r = rows[i];
+    for (const [key, v] of [["in", r.invested], ["gain", r.gain]] as const) {
+      const src = L.find((n) => n.key === key);
+      if (!src || v <= 0.005) continue;
+      const h = v * k;
+      links.push({ d: band(xL + nodeW, src.y + take(outOff, key, h), xM, m.y + take(inOff, `m${i}`, h), h), color: src.color, title: `${src.label} → ${r.label}: ${fmt(v)}` });
+    }
+    for (const [key, v] of [["value", r.value], ["sold", r.sold], ["loss", r.loss]] as const) {
+      const dst = R.find((n) => n.key === key);
+      if (!dst || v <= 0.005) continue;
+      const h = v * k;
+      links.push({ d: band(xM + nodeW, m.y + take(outOff, `m${i}`, h), xR, dst.y + take(inOff, key, h), h), color: dst.color, title: `${r.label} → ${dst.label}: ${fmt(v)}` });
+    }
+  });
+  return (
+    <div ref={ref} className="sankey">
+      <svg width={W} height={height} role="img" aria-label="Where your money went">
+        {links.map((l, i) => <path key={i} d={l.d} fill={l.color} fillOpacity="0.22"><title>{l.title}</title></path>)}
+        {L.map((n) => (
+          <g key={n.key}>
+            <rect x={xL} y={n.y} width={nodeW} height={n.h} rx="2" fill={n.color} />
+            <text x={xL - 8} y={n.y + n.h / 2 - 2} textAnchor="end" className="sk-label">{n.label}</text>
+            <text x={xL - 8} y={n.y + n.h / 2 + 11} textAnchor="end" className="sk-val">{fmt(n.v)}</text>
+          </g>
+        ))}
+        {M.map((n, i) => (
+          <g key={i}>
+            <rect x={xM} y={n.y} width={nodeW} height={n.h} rx="2" fill="#d1d1d6" />
+            {n.h > 12 && <text x={xM + nodeW + 5} y={n.y + n.h / 2 + 3.5} className="sk-label">{rows[i].label}</text>}
+          </g>
+        ))}
+        {R.map((n) => (
+          <g key={n.key}>
+            <rect x={xR} y={n.y} width={nodeW} height={n.h} rx="2" fill={n.color} />
+            <text x={xR + nodeW + 8} y={n.y + n.h / 2 - 2} className="sk-label">{n.label}</text>
+            <text x={xR + nodeW + 8} y={n.y + n.h / 2 + 11} className="sk-val">{fmt(n.v)}</text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}

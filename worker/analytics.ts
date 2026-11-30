@@ -94,8 +94,15 @@ export async function buildAnalytics(env: Env, range: Range) {
   const assetV: Pair[][] = symbols.map(() => []);
   const assetF: Pair[][] = symbols.map(() => []);
   const price = (i: number, at: number) => (series[i] ? lookup(series[i]!, at) : NaN);
+  // Profit per period, split into "the asset moved" and "the currency moved".
+  const pnl = { usd: [] as number[], eur: [] as number[] };
+  const fxEff = { usd: [] as number[], eur: [] as number[] }, priceEff = { usd: [] as number[], eur: [] as number[] };
+  const cum = { gain: { usd: 0, eur: 0 }, fx: { usd: 0, eur: 0 } };
+  const fxByCur = new Map<string, Pair>();
+  const allocType: Record<"stock" | "etf" | "crypto", number[]> = { stock: [], etf: [], crypto: [] };
 
   t.forEach((tk, k) => {
+    const qtyPrev = qty.slice();
     const F: Pair = { usd: 0, eur: 0 };
     const Fi: Pair[] = symbols.map(() => ({ usd: 0, eur: 0 }));
     while (txi < allTx.length && allTx[txi].date <= tk) {
@@ -138,6 +145,35 @@ export async function buildAnalytics(env: Env, range: Range) {
       out.twr[c].push(idx[c] - 1);
       out.drawdown[c].push(idx[c] / peak[c] - 1);
     }
+    // Currency effect: holdings at the start of the period × local price × change in FX rate.
+    const gain: Pair = k === 0 ? { usd: 0, eur: 0 } : { usd: V.usd - prev.usd - F.usd, eur: V.eur - prev.eur - F.eur };
+    const fxk: Pair = { usd: 0, eur: 0 };
+    if (k > 0) {
+      const tp = t[k - 1], erPrev = eurUsd(tp);
+      symbols.forEach((s, i) => {
+        if (qtyPrev[i] <= 1e-12) return;
+        const cur = curOf(s), p = price(i, tk);
+        const xu1 = usdPer(cur, tk), xu0 = usdPer(cur, tp);
+        const du = qtyPrev[i] * p * (xu1 - xu0);
+        const de = qtyPrev[i] * p * (xu1 / er - xu0 / erPrev);
+        if (!Number.isFinite(du) || !Number.isFinite(de)) return;
+        fxk.usd += du; fxk.eur += de;
+        const acc = fxByCur.get(cur) ?? { usd: 0, eur: 0 };
+        acc.usd += du; acc.eur += de;
+        fxByCur.set(cur, acc);
+      });
+    }
+    for (const c of ["usd", "eur"] as const) {
+      pnl[c].push(gain[c]);
+      cum.gain[c] += gain[c];
+      cum.fx[c] += fxk[c];
+      fxEff[c].push(cum.fx[c]);
+      priceEff[c].push(cum.gain[c] - cum.fx[c]);
+    }
+    const tot = vu || 1;
+    (["stock", "etf", "crypto"] as const).forEach((ty) => {
+      allocType[ty].push(vu ? symbols.reduce((sum, s, i) => sum + (assets.get(s)!.type === ty ? assetV[i][k].usd : 0), 0) / tot : 0);
+    });
     prev = V;
   });
 
@@ -248,6 +284,12 @@ export async function buildAnalytics(env: Env, range: Range) {
     empty: false as const,
     range,
     t,
+    pnl: { usd: pnl.usd.map((x) => round(x, 2)), eur: pnl.eur.map((x) => round(x, 2)) },
+    ret: { usd: ret.usd.map((x) => round(x)), eur: ret.eur.map((x) => round(x)) },
+    fxEffect: { usd: fxEff.usd.map((x) => round(x, 2)), eur: fxEff.eur.map((x) => round(x, 2)) },
+    priceEffect: { usd: priceEff.usd.map((x) => round(x, 2)), eur: priceEff.eur.map((x) => round(x, 2)) },
+    fxByCurrency: [...fxByCur.entries()].map(([currency, v]) => ({ currency, usd: round(v.usd, 2), eur: round(v.eur, 2) })),
+    allocByType: { stock: allocType.stock.map((x) => round(x, 4)), etf: allocType.etf.map((x) => round(x, 4)), crypto: allocType.crypto.map((x) => round(x, 4)) },
     value: { usd: out.value.usd.map((x) => round(x, 2)), eur: out.value.eur.map((x) => round(x, 2)) },
     invested: { usd: out.invested.usd.map((x) => round(x, 2)), eur: out.invested.eur.map((x) => round(x, 2)) },
     twr: { usd: out.twr.usd.map((x) => round(x)), eur: out.twr.eur.map((x) => round(x)) },

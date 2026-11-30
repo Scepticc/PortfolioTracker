@@ -5,6 +5,7 @@ import { api } from "./portfolio";
 import { alerts, evaluateAlerts } from "./alerts";
 import { flow } from "./flow";
 import { analytics } from "./analytics";
+import { plan } from "./plan";
 import { verifyAccessJwt } from "./lib/access";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -49,6 +50,7 @@ priv.route("/", api);
 priv.route("/alerts", alerts);
 priv.route("/flow", flow);
 priv.route("/analytics", analytics);
+priv.route("/plan", plan);
 app.route("/", priv);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));

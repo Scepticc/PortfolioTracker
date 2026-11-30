@@ -74,6 +74,10 @@ export function AssetDetail({ symbol }: { symbol: string }) {
             {!hist ? <div className="chart-empty"><Spinner /></div> : (
               <TradingChart
                 key={range}
+                onAlert={async (price) => {
+                  await api.addAlert({ symbol, condition: price >= q.price ? "above" : "below", threshold: price });
+                  setD(await api.asset(symbol));
+                }}
                 s={hist}
                 from={VISIBLE_DAYS[range] ? Date.now() - VISIBLE_DAYS[range]! * 86_400_000 : undefined}
                 xFmt={range === "1D" ? timeHM : range === "ALL" ? (t) => new Date(t).toLocaleDateString("en-US", { month: "short", year: "2-digit" }) : dateShort}

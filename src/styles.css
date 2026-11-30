@@ -308,16 +308,17 @@ td.down .stack-r small { color: var(--down); }
 .perf-card .card-head { margin-bottom: 6px; }
 
 /* PIN pad */
-.pinpad { display: grid; justify-items: center; gap: 10px; }
+.pinpad { display: grid; justify-items: center; gap: 10px; touch-action: manipulation; -webkit-user-select: none; user-select: none; }
 .pin-dots { display: flex; gap: 14px; height: 18px; align-items: center; }
-.pin-dots span { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #d1d1d6; transition: background 0.1s; }
+.pin-dots span { width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid #d1d1d6; }
 .pin-dots span.on { background: #f5f5f7; border-color: #f5f5f7; }
 .pin-dots.shake { animation: shake 0.35s; }
 @keyframes shake { 20%, 60% { transform: translateX(-8px); } 40%, 80% { transform: translateX(8px); } }
 .pin-msg { min-height: 20px; font-size: 13px; color: #ff8a80; text-align: center; }
 .pin-keys { display: grid; grid-template-columns: repeat(3, 76px); gap: 14px 22px; }
-.pin-key { width: 76px; height: 76px; border-radius: 50%; background: #ffffff14; border: 1px solid #ffffff10; color: var(--text); font-size: 30px; font-weight: 400; display: grid; place-items: center; }
-.pin-key:active { background: #ffffff38; }
+.pin-key { touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; width: 76px; height: 76px; border-radius: 50%; background: #ffffff14; border: 1px solid #ffffff10; color: var(--text); font-size: 30px; font-weight: 400; display: grid; place-items: center; }
+.pin-key:active { background: #ffffff45; transition: none; }
+.pin-key { transition: background 0.18s ease-out; }
 .pin-key.fn { background: transparent; border-color: transparent; font-size: 24px; }
 .pin-key:disabled { opacity: 0.3; }
 .lock-actions.pin-mode { justify-items: center; gap: 18px; }

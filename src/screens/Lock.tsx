@@ -32,7 +32,7 @@ function niceError(e: unknown) {
   return e;
 }
 
-export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: () => Promise<void> }) {
+export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: (known?: Status) => Promise<void> }) {
   return (
     <div className="lock">
       <div className={`lock-inner ${status.setupDone ? "is-login" : ""}`}>
@@ -43,7 +43,7 @@ export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: () =>
   );
 }
 
-function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promise<void> }) {
+function Login({ status, onUnlocked }: { status: Status; onUnlocked: (known?: Status) => Promise<void> }) {
   const canPasskey = status.passkeys > 0 && passkeysSupported();
   // A locked device (signed in this week) can be opened with the PIN; otherwise a full sign-in is needed.
   const pinOk = !!(status.locked && status.pin);
@@ -65,8 +65,8 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
   const submitPin = async (pin: string) => {
     setBusy(true); setPinErr(null);
     try {
-      await api.unlockPin(pin);
-      await onUnlocked();
+      const r = await api.unlockPin(pin);
+      await onUnlocked(r.status);
     } catch (e) {
       setPinErr(e instanceof Error ? e.message : "Wrong PIN");
       setShake((n) => n + 1);

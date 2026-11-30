@@ -40,8 +40,9 @@ export default function App() {
   const [reauth, setReauth] = useState<((ok: boolean) => void) | null>(null);
   const [privacy, setPrivacy] = useState(false);
 
-  const refreshStatus = useCallback(async () => {
-    const s = await api.status();
+  /** Reload auth state, or apply one the server already returned (saves a round trip). */
+  const refreshStatus = useCallback(async (known?: Status) => {
+    const s = known ?? (await api.status());
     setStatus(s);
     if (s.currency) setCur(s.currency);
   }, []);

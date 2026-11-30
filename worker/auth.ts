@@ -140,6 +140,9 @@ export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
 type PinRecord = { hash: string; salt: string; iter: number; len: number };
 const PIN_KEY = "auth:pin";
 const MAX_PIN_TRIES = 5;
+// A 4–8 digit PIN can't be made brute-force-proof by hashing; the real protection is the
+// 5-try limit and the PIN being stored server-side only. A light hash keeps unlocking instant.
+const PIN_ITER = 5_000;
 const getPin = (env: Env) => env.CACHE.get<PinRecord>(PIN_KEY, "json");
 
 function weakPin(pin: string) {
@@ -171,13 +174,14 @@ async function takeChallenge(c: C, kind: string): Promise<string | null> {
 // =================================================================================
 export const auth = new Hono<AppEnv>();
 
-auth.get("/status", async (c) => {
+async function statusPayload(c: C) {
   const user = await getUser(c.env);
   const st = user ? await loadSessionState(c) : null;
   const ok = st?.state === "ok";
-  const pk = user ? await c.env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys").first<{ n: number }>() : null;
-  const pinRec = user ? await getPin(c.env) : null;
-  return c.json({
+  const [pk, pinRec] = user
+    ? await Promise.all([c.env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys").first<{ n: number }>(), getPin(c.env)])
+    : [null, null];
+  return {
     setupDone: !!user,
     authenticated: ok,
     locked: st?.state === "locked",
@@ -189,8 +193,10 @@ auth.get("/status", async (c) => {
     currency: ok ? user!.currency : undefined,
     autolockMinutes: ok ? user!.autolock_minutes : undefined,
     memberSince: ok ? user!.created_at : undefined,
-  });
-});
+  };
+}
+
+auth.get("/status", async (c) => c.json(await statusPayload(c)));
 
 /** Lock this device without signing out: data stays inaccessible until Face ID or the PIN. */
 auth.post("/lock", async (c) => {
@@ -224,10 +230,17 @@ auth.post("/unlock/pin", async (c) => {
     await c.env.CACHE.put(failKey, String(tries), { expirationTtl: 3600 });
     return c.json({ error: `Wrong PIN. ${MAX_PIN_TRIES - tries} ${MAX_PIN_TRIES - tries === 1 ? "try" : "tries"} left.` }, 401);
   }
-  await c.env.CACHE.delete(failKey);
-  await c.env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(Date.now(), idHash).run();
-  await audit(c.env, "unlock_pin", c);
-  return c.json({ ok: true });
+  await Promise.all([
+    c.env.CACHE.delete(failKey),
+    c.env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(Date.now(), idHash).run(),
+    audit(c.env, "unlock_pin", c),
+    // Upgrade PINs saved with the older, slower hash setting.
+    rec.iter > PIN_ITER
+      ? hashPassword(pin, undefined, PIN_ITER).then((h) => c.env.CACHE.put(PIN_KEY, JSON.stringify({ ...rec, hash: h.hash, salt: h.salt, iter: h.iter })))
+      : null,
+  ]);
+  // Return the app state so the client can open straight away without another request.
+  return c.json({ ok: true, status: await statusPayload(c) });
 });
 
 // ---------- first-run setup ----------
@@ -428,7 +441,7 @@ auth.put("/me/pin", async (c) => {
   const { pin } = await c.req.json<{ pin: string }>();
   if (!/^\d{4,8}$/.test(pin ?? "")) return c.json({ error: "PIN must be 4 to 8 digits" }, 400);
   if (weakPin(pin)) return c.json({ error: "That PIN is too easy to guess" }, 400);
-  const h = await hashPassword(pin);
+  const h = await hashPassword(pin, undefined, PIN_ITER);
   await c.env.CACHE.put(PIN_KEY, JSON.stringify({ hash: h.hash, salt: h.salt, iter: h.iter, len: pin.length }));
   await audit(c.env, "pin_set", c);
   return c.json({ ok: true });

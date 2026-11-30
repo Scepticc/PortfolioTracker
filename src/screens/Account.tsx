@@ -7,7 +7,7 @@ import { Card, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
 import { PinPad } from "../components/PinPad";
 import { QR } from "./Lock";
 import {
-  IChevron, IClock, IGrid, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
+  IChevron, IClock, IEdit, IGrid, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
 } from "../components/Icons";
 
 function Row({ icon, label, value, onClick, children }: { icon: ReactNode; label: ReactNode; value?: ReactNode; onClick?: () => void; children?: ReactNode }) {
@@ -29,7 +29,7 @@ const uaShort = (ua: string) => {
 };
 
 export function Account() {
-  const { status, currency, setCurrency, hidden, toggleHidden, lock, refreshStatus, dataVersion } = useApp();
+  const { status, currency, setCurrency, hidden, toggleHidden, lock, refreshStatus, dataVersion, openTx } = useApp();
   const [passkeys, setPasskeys] = useState<Awaited<ReturnType<typeof api.passkeys>>>([]);
   const [sessions, setSessions] = useState<Awaited<ReturnType<typeof api.sessions>>>([]);
   const [txs, setTxs] = useState<Tx[] | null>(null);
@@ -83,6 +83,7 @@ export function Account() {
             <a className="tile" href="/api/transactions.csv" download><IDoc /><span><b>Statements</b><small>Export CSV</small></span></a>
           </div>
 
+          <BackupCard />
           <Card title="DISPLAY">
             <ul className="list">
               <Row icon={<ICurrency size={16} />} label="Currency">
@@ -148,10 +149,11 @@ export function Account() {
         {!txs ? <Spinner /> : txs.length === 0 ? <p className="muted">No transactions yet.</p> : (
           <ul className="list">
             {txs.map((t) => (
-              <li key={t.id} className="row">
+              <li key={t.id} className="row clickable" onClick={() => { setSheet(null); openTx({ edit: t }); }}>
                 <span className={`tx-pill tx-${t.type}`}>{t.type.replace("_", " ")}</span>
-                <div className="row-main"><b>{ticker(t.symbol)} · {qty(t.quantity)} @ {money(t.price, t.currency)}</b><span className="muted">{dateTime(t.date)} · {t.name}</span></div>
+                <div className="row-main"><b>{ticker(t.symbol)} · {qty(t.quantity)} @ {money(t.price, t.currency)}</b><span className="muted">{dateTime(t.date)} · {t.broker ?? "no broker"} · {t.name}</span></div>
                 <b>{money(t.quantity * t.price, t.currency, { decimals: 2, hidden })}</b>
+                <IEdit size={14} className="muted" />
               </li>
             ))}
           </ul>
@@ -289,5 +291,74 @@ function TotpSheet({ open, on, onClose }: { open: boolean; on: boolean; onClose:
       )}
       <ErrorNote error={err} />
     </Sheet>
+  );
+}
+
+function BackupCard() {
+  const { bump } = useApp();
+  const [auto, setAuto] = useState<Awaited<ReturnType<typeof api.backups>> | null>(null);
+  const [pending, setPending] = useState<{ data: unknown; label: string; tx: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const load = () => api.backups().then(setAuto).catch(() => setAuto({ last: null, backups: [] }));
+  useEffect(() => { load(); }, []);
+
+  const pickFile = async (file: File | undefined) => {
+    setErr(null); setMsg(null);
+    if (!file) return;
+    try {
+      if (file.size > 20_000_000) throw new Error("File is too large");
+      const data = JSON.parse(await file.text());
+      if (data?.app !== "portfolio-tracker" || !Array.isArray(data.transactions)) throw new Error("This file isn't a portfolio backup");
+      setPending({ data, label: `${file.name} · ${new Date(data.exportedAt).toLocaleDateString("en-GB")}`, tx: data.transactions.length });
+    } catch (e) { setErr(e); }
+  };
+  const doRestore = async (b: { backup?: unknown; key?: string }, label: string) => {
+    if (!confirm(`Replace ALL current transactions, alerts, watchlist and cash with the backup "${label}"? A copy of your current data is kept for 30 days.`)) return;
+    setBusy(true); setErr(null); setMsg(null);
+    try {
+      const r = await api.restore(b);
+      setMsg(`Restored ${r.transactions} transactions.`);
+      setPending(null);
+      bump();
+    } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+
+  return (
+    <Card title="BACKUP & RESTORE">
+      <div className="backup-actions">
+        <a className="action" href="/api/backup" download><IDoc size={16} /> Download backup</a>
+        <label className="action file-pick">
+          <IHistory size={16} /> Restore from file
+          <input type="file" accept="application/json,.json" onChange={(e) => { pickFile(e.target.files?.[0]); e.target.value = ""; }} />
+        </label>
+      </div>
+      {pending && (
+        <div className="restore-confirm">
+          <span className="small">{pending.label} · {pending.tx} transactions</span>
+          <button type="button" className="primary" disabled={busy} onClick={() => doRestore({ backup: pending.data }, pending.label)}>{busy ? <Spinner /> : null} Restore</button>
+          <button type="button" className="link small" onClick={() => setPending(null)}>Cancel</button>
+        </div>
+      )}
+      <div className="auto-backups">
+        <div className="section-head"><span className="label">AUTOMATIC · WEEKLY</span>
+          <button type="button" className="link small" disabled={busy} onClick={async () => { setBusy(true); try { await api.backupNow(); await load(); setMsg("Backup saved."); } catch (e) { setErr(e); } finally { setBusy(false); } }}>Back up now</button></div>
+        {!auto ? <Spinner /> : auto.backups.length === 0 ? <p className="muted small">The first automatic backup is made within a few minutes.</p> : (
+          <ul className="list">
+            {auto.backups.map((b) => (
+              <li key={b.key} className="row">
+                <span className="row-main"><b>{new Date(b.key).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}</b><span className="muted">{b.transactions ?? "?"} transactions</span></span>
+                <a className="link small" href={`/api/backup/auto/${b.key}`} download>Download</a>
+                <button type="button" className="link small" disabled={busy} onClick={() => doRestore({ key: b.key }, b.key)}>Restore</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      {msg && <p className="small up">{msg}</p>}
+      <ErrorNote error={err} />
+      <p className="hint">Backups contain your transactions, alerts, watchlist, cash and targets, not your password, PIN or passkeys. Keep the downloaded file somewhere safe.</p>
+    </Card>
   );
 }

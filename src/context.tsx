@@ -1,9 +1,9 @@
 import { createContext, useContext } from "react";
-import type { Money, Status, TxType } from "./api";
+import type { Money, Status, Tx, TxType } from "./api";
 import type { Cur } from "./format";
 import { money, pick } from "./format";
 
-export interface TxPrefill { symbol?: string; type?: TxType }
+export interface TxPrefill { symbol?: string; type?: TxType; edit?: Tx }
 
 export interface AppCtx {
   status: Status;

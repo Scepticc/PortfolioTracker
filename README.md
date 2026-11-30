@@ -3,6 +3,9 @@
 A private tracker for stocks, ETFs and crypto that runs entirely on Cloudflare. It works as an app on iPhone (Face ID) and on a MacBook (Touch ID).
 
 - **Portfolio**: total value in **EUR or USD**. In USD mode, the EUR equivalent is shown in small text. It also shows today's change, unrealized and realized P/L, an equity chart (1D to ALL), allocation, and holdings with sparklines.
+- **Brokers and cash**: tag each transaction with a broker (Saxo, Bolero…), see value, P/L and cash per broker and filter holdings by broker. Track uninvested cash per broker and currency, and let buys and sells update it automatically.
+- **Editing**: tap any transaction to change it. Edits are checked so you can never sell more than you held at that time.
+- **Backup and restore**: download a JSON backup or restore one in Account. A weekly automatic backup is kept in Cloudflare (last 8). Backups never include your password, PIN or passkeys.
 - **Analytics**: value against net invested, time-weighted return against the S&P 500, MSCI World and Bitcoin, a drawdown chart, a monthly returns heatmap, a holdings treemap, risk-vs-return bubbles, a P/L contribution waterfall, a correlation matrix, and stats (CAGR, volatility, Sharpe ratio, max drawdown, beta, best and worst day).
 - **Analytics, continued**: the currency effect (how much of your P/L came from exchange rates and how much from prices), rolling volatility, Sharpe ratio and correlation, a daily P/L calendar, and a money-flow (Sankey) diagram.
 - **Plan**: a Monte Carlo projection cone with goal probability, a rebalancing helper (by asset class or per asset, cash-only or full rebalance, allocation history), and a Box 3 overview with values on each 1 January, a tax estimate and CSV export.
@@ -126,6 +129,8 @@ npm run dev
 Then open http://localhost:5173. `MOCK_PRICES=1` in `.dev.vars` uses synthetic prices so you can work offline. Remove it to use live data. The setup token for local development is the one in `.dev.vars`.
 
 ## Notes and limits
+
+- **Database upgrades are automatic.** New columns and tables are added by the Worker itself the first time it runs after an update, so you never need to paste SQL into the D1 console.
 
 - Yahoo Finance's public endpoints are unofficial. Responses are cached (quotes for 60 s, history for up to 6 h) to stay well under their limits. If Yahoo ever blocks requests, `worker/prices.ts` is the single place to swap in another provider such as Twelve Data, Finnhub or CoinGecko.
 - Cost basis uses the **average-cost** method, and fees are added to cost.

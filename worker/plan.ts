@@ -39,6 +39,15 @@ plan.get("/box3", async (c) => {
 
   const out = await Promise.all(years.map(async (y) => ({ year: y, date: Date.UTC(y, 0, 1), estimate: false, ...(await valueAt(Date.UTC(y, 0, 1) - 1)) })));
   const live = await valueAt(Date.now());
+  // Cash balances are only known for today, so they're added to the coming 1 January estimate.
+  const { results: cash } = await c.env.DB.prepare("SELECT broker, currency, amount FROM cash_accounts WHERE amount != 0").all<{ broker: string; currency: string; amount: number }>();
+  for (const r of cash) {
+    try {
+      const fx = await getFxOn(c.env, r.currency, Date.now());
+      live.items.push({ symbol: `CASH:${r.broker}:${r.currency}`, name: `Cash at ${r.broker} (${r.currency})`, type: "cash", qty: r.amount, eur: r.amount * fx.eur, usd: r.amount * fx.usd });
+      live.totalEur += r.amount * fx.eur;
+    } catch { /* skip currencies without a rate */ }
+  }
   out.push({ year: upcoming, date: Date.UTC(upcoming, 0, 1), estimate: true, ...live });
   return c.json({ years: out.reverse() });
 });

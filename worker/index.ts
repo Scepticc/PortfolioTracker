@@ -8,6 +8,8 @@ import { analytics } from "./analytics";
 import { plan } from "./plan";
 import { news } from "./news";
 import { push } from "./push";
+import { ensureSchema } from "./schema";
+import { autoBackup, backup } from "./backup";
 import { verifyAccessJwt } from "./lib/access";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -44,6 +46,12 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+// Bring the database schema up to date (no-op after the first request per instance).
+app.use("*", async (c, next) => {
+  await ensureSchema(c.env);
+  await next();
+});
+
 app.route("/auth", auth);
 
 const priv = new Hono<AppEnv>();
@@ -55,6 +63,7 @@ priv.route("/analytics", analytics);
 priv.route("/plan", plan);
 priv.route("/news", news);
 priv.route("/push", push);
+priv.route("/backup", backup);
 app.route("/", priv);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
@@ -66,9 +75,11 @@ app.onError((err, c) => {
 export default {
   fetch: app.fetch,
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    await ensureSchema(env);
     ctx.waitUntil(
       Promise.all([
         evaluateAlerts(env),
+        autoBackup(env).catch((e) => console.error("auto backup failed", e)),
         // Housekeeping: drop expired sessions and old audit entries.
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run(),
         env.DB.prepare("DELETE FROM audit_log WHERE at < ?").bind(Date.now() - 180 * 86_400_000).run(),

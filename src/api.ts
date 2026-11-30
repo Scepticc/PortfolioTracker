@@ -13,10 +13,15 @@ export interface Quote {
 export interface Holding {
   symbol: string; name: string; type: AssetType; currency: string; quantity: number; price: number;
   changePct: number; spark: number[]; value: Money; cost: Money; day: Money; pnl: Money; stale: boolean;
+  byBroker: Record<string, number>;
 }
+export interface CashRow { id: number; broker: string; currency: string; amount: number; updated_at: number; value?: Money }
+export interface BrokerSummary { name: string; value: Money; cost: Money; cash: Money; pnl: Money; total: Money; holdings: number; txs: number }
 export interface Portfolio {
   holdings: Holding[];
-  totals: { value: Money; cost: Money; day: Money; realized: Money; unrealized: Money; dayPct: Money };
+  totals: { value: Money; cost: Money; day: Money; realized: Money; unrealized: Money; dayPct: Money; cash: Money; total: Money };
+  cash: CashRow[];
+  brokers: BrokerSummary[];
   eurUsd: number;
   updatedAt: number;
 }
@@ -43,6 +48,7 @@ export type Analytics = { empty: true } | {
 export interface Tx {
   id: number; symbol: string; type: TxType; quantity: number; price: number; fee: number; currency: string;
   rate_usd: number; rate_eur: number; date: number; note: string | null; name?: string;
+  broker?: string | null; cash_applied?: number;
 }
 export interface Alert {
   id: number; symbol: string; name: string; condition: "above" | "below" | "change_up" | "change_down";
@@ -73,6 +79,11 @@ export type Targets = { mode: "type" | "asset"; weights: Record<string, number> 
 
 export interface NewsItem { id: string; title: string; publisher: string; link: string; time: number; thumb: string | null; tickers: string[] }
 export interface NewsEvent { kind: "move" | "high" | "low" | "dividend" | "alert"; symbol: string; title: string; detail: string; value?: number; time: number }
+
+export type TxBody = {
+  symbol: string; type: TxType; quantity: number; price: number; fee: number; currency: string; date: number;
+  note?: string; broker?: string | null; cashAdjust?: boolean;
+};
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
@@ -112,8 +123,16 @@ export const api = {
   watch: (symbol: string) => req("/watchlist", { method: "POST", json: { symbol } }),
   unwatch: (symbol: string) => req(`/watchlist/${encodeURIComponent(symbol)}`, { method: "DELETE" }),
   transactions: () => req<Tx[]>("/transactions"),
-  addTx: (t: { symbol: string; type: TxType; quantity: number; price: number; fee: number; currency: string; date: number; note?: string }) =>
-    req<{ ok: true }>("/transactions", { method: "POST", json: t }),
+  addTx: (t: TxBody) => req<{ ok: true; cashApplied: number }>("/transactions", { method: "POST", json: t }),
+  updateTx: (id: number, t: Omit<TxBody, "symbol">) => req<{ ok: true; cashApplied: number }>(`/transactions/${id}`, { method: "PUT", json: t }),
+  assignBroker: (b: { broker: string; ids?: number[]; onlyUnassigned?: boolean }) => req<{ ok: true; changed: number }>("/transactions/assign-broker", { method: "POST", json: b }),
+  brokers: () => req<string[]>("/brokers"),
+  cash: () => req<CashRow[]>("/cash"),
+  setCash: (c: { broker: string; currency: string; amount: number }) => req("/cash", { method: "PUT", json: c }),
+  deleteCash: (id: number) => req(`/cash/${id}`, { method: "DELETE" }),
+  backups: () => req<{ last: number | null; backups: { key: string; at: number | null; transactions: number | null }[] }>("/backup/auto"),
+  backupNow: () => req("/backup/auto", { method: "POST", json: {} }),
+  restore: (b: { backup?: unknown; key?: string }) => req<{ ok: true; transactions: number }>("/backup/restore", { method: "POST", json: b }),
   deleteTx: (id: number) => req(`/transactions/${id}`, { method: "DELETE" }),
   alerts: () => req<{ telegram: boolean; pushDevices: number; alerts: Alert[] }>("/alerts"),
   addAlert: (a: { symbol: string; condition: Alert["condition"]; threshold: number; note?: string; repeat?: boolean }) =>

@@ -10,6 +10,7 @@ export interface Tx {
   id: number; symbol: string; type: "buy" | "sell" | "transfer_in" | "transfer_out";
   quantity: number; price: number; fee: number; currency: string;
   rate_usd: number; rate_eur: number; date: number; note: string | null;
+  broker: string | null; cash_applied: number;
 }
 export interface AssetRow { symbol: string; name: string; type: AssetType; currency: string; exchange: string | null }
 type Money = { usd: number; eur: number };
@@ -66,23 +67,57 @@ export async function loadAll(env: Env) {
   return { assets: new Map(assets.results.map((a) => [a.symbol, a])), bySym, txs: txs.results };
 }
 
+export interface CashRow { id: number; broker: string; currency: string; amount: number; updated_at: number }
+const UNASSIGNED = "Unassigned";
+
 async function buildPortfolio(env: Env) {
-  const { assets, bySym } = await loadAll(env);
+  const [{ assets, bySym }, cashRes] = await Promise.all([
+    loadAll(env),
+    env.DB.prepare("SELECT * FROM cash_accounts ORDER BY broker, currency").all<CashRow>(),
+  ]);
+  const cashRows = cashRes.results;
   const symbols = [...bySym.keys()];
   const [quotes, fx] = await Promise.all([
     getQuotes(env, symbols),
-    getFx(env, symbols.map((s) => assets.get(s)!.currency)),
+    getFx(env, [...symbols.map((s) => assets.get(s)!.currency), ...cashRows.map((r) => r.currency)]),
   ]);
-  const totals = { value: m(), cost: m(), day: m(), realized: m(), unrealized: m() };
+  const totals = { value: m(), cost: m(), day: m(), realized: m(), unrealized: m(), cash: m() };
+  type B = { name: string; value: Money; cost: Money; cash: Money; holdings: number; txs: number };
+  const brokers = new Map<string, B>();
+  const broker = (name: string) => {
+    let b = brokers.get(name);
+    if (!b) { b = { name, value: m(), cost: m(), cash: m(), holdings: 0, txs: 0 }; brokers.set(name, b); }
+    return b;
+  };
   const holdings = [];
   for (const sym of symbols) {
     const a = assets.get(sym)!;
-    const p = position(bySym.get(sym)!);
+    const txs = bySym.get(sym)!;
+    const p = position(txs);
     totals.realized.usd += p.realized.usd; totals.realized.eur += p.realized.eur;
-    if (p.qty <= 0) continue;
     const q = quotes[sym];
     const rate = fx[a.currency] ?? { usd: NaN, eur: NaN };
     const price = q?.price ?? NaN;
+    // Per-broker split: each broker's own average-cost position for this asset.
+    const groups = new Map<string, Tx[]>();
+    for (const t of txs) {
+      const k = t.broker || UNASSIGNED;
+      groups.set(k, [...(groups.get(k) ?? []), t]);
+    }
+    const byBroker: Record<string, number> = {};
+    for (const [name, list] of groups) {
+      const bp = position(list);
+      const b = broker(name);
+      b.txs += list.length;
+      if (bp.qty > 1e-12) {
+        byBroker[name] = bp.qty;
+        b.holdings += 1;
+        const v = bp.qty * price;
+        if (Number.isFinite(v)) { b.value.usd += v * rate.usd; b.value.eur += v * rate.eur; }
+        b.cost.usd += bp.cost.usd; b.cost.eur += bp.cost.eur;
+      }
+    }
+    if (p.qty <= 0) continue;
     const value = m(p.qty * price * rate.usd, p.qty * price * rate.eur);
     const day = q ? m(p.qty * q.change * rate.usd, p.qty * q.change * rate.eur) : m();
     for (const k of ["usd", "eur"] as const) {
@@ -95,16 +130,31 @@ async function buildPortfolio(env: Env) {
       quantity: p.qty, price, changePct: q?.changePct ?? 0, spark: q?.spark ?? [],
       value, cost: p.cost, day,
       pnl: m(value.usd - p.cost.usd, value.eur - p.cost.eur),
+      byBroker,
       stale: !q,
     });
   }
+  const cash = cashRows.map((r) => {
+    const rate = fx[r.currency] ?? { usd: NaN, eur: NaN };
+    const v = m(r.amount * rate.usd, r.amount * rate.eur);
+    totals.cash.usd += v.usd || 0; totals.cash.eur += v.eur || 0;
+    const b = broker(r.broker);
+    b.cash.usd += v.usd || 0; b.cash.eur += v.eur || 0;
+    return { ...r, value: v };
+  });
   totals.unrealized = m(totals.value.usd - totals.cost.usd, totals.value.eur - totals.cost.eur);
   holdings.sort((x, y) => y.value.usd - x.value.usd);
   const prev = m(totals.value.usd - totals.day.usd, totals.value.eur - totals.day.eur);
   return {
     holdings,
+    cash,
+    brokers: [...brokers.values()]
+      .map((b) => ({ ...b, pnl: m(b.value.usd - b.cost.usd, b.value.eur - b.cost.eur), total: m(b.value.usd + b.cash.usd, b.value.eur + b.cash.eur) }))
+      .filter((b) => b.holdings > 0 || b.cash.usd !== 0 || b.txs > 0)
+      .sort((a, b) => (a.name === UNASSIGNED ? 1 : b.name === UNASSIGNED ? -1 : b.total.usd - a.total.usd)),
     totals: {
       ...totals,
+      total: m(totals.value.usd + totals.cash.usd, totals.value.eur + totals.cash.eur),
       dayPct: { usd: prev.usd ? (totals.day.usd / prev.usd) * 100 : 0, eur: prev.eur ? (totals.day.eur / prev.eur) * 100 : 0 },
     },
     eurUsd: fx.EUR.usd,
@@ -253,69 +303,171 @@ api.get("/transactions", async (c) => {
   return c.json(results);
 });
 
-api.post("/transactions", async (c) => {
-  const b = await c.req.json<{
-    symbol: string; type: Tx["type"]; quantity: number; price: number; fee?: number;
-    currency?: string; date?: number; note?: string;
-  }>();
-  if (!["buy", "sell", "transfer_in", "transfer_out"].includes(b.type)) return c.json({ error: "Bad type" }, 400);
+type TxInput = {
+  symbol: string; type: Tx["type"]; quantity: number; price: number; fee?: number;
+  currency?: string; date?: number; note?: string; broker?: string | null; cashAdjust?: boolean;
+};
+
+const cleanBroker = (b: unknown) => {
+  const s = typeof b === "string" ? b.trim().slice(0, 40) : "";
+  return s || null;
+};
+
+/** Units can never go below zero at any point in time. */
+function sequenceOk(list: Tx[]) {
+  let q = 0;
+  for (const t of [...list].sort((a, b) => a.date - b.date || a.id - b.id)) {
+    q += t.type === "buy" || t.type === "transfer_in" ? t.quantity : -t.quantity;
+    if (q < -1e-9) return false;
+  }
+  return true;
+}
+
+/** Cash a trade moves at the broker, in the trade currency (buy spends, sell receives). */
+const cashDelta = (t: Pick<Tx, "type" | "quantity" | "price" | "fee">) =>
+  t.type === "buy" ? -(t.quantity * t.price + t.fee) : t.type === "sell" ? t.quantity * t.price - t.fee : 0;
+
+/** Adjust the broker's cash balance in that currency, if one is being tracked. Returns what was applied. */
+async function applyCash(env: Env, broker: string | null, currency: string, delta: number) {
+  if (!broker || !delta) return 0;
+  const r = await env.DB.prepare("UPDATE cash_accounts SET amount = amount + ?, updated_at = ? WHERE broker = ? AND currency = ?")
+    .bind(delta, Date.now(), broker, currency).run();
+  return r.meta.changes > 0 ? delta : 0;
+}
+
+async function validateInput(c: { env: Env }, b: TxInput) {
+  if (!["buy", "sell", "transfer_in", "transfer_out"].includes(b.type)) return { error: "Bad type" };
   const quantity = Number(b.quantity), price = Number(b.price), fee = Number(b.fee ?? 0);
   if (!(quantity > 0) || !(price >= 0) || !(fee >= 0) || !Number.isFinite(quantity + price + fee)) {
-    return c.json({ error: "Quantity must be > 0, price and fee ≥ 0" }, 400);
+    return { error: "Quantity must be > 0, price and fee ≥ 0" };
   }
   const date = Number(b.date ?? Date.now());
-  if (!Number.isFinite(date) || date > Date.now() + 86_400_000 || date < Date.UTC(1990, 0, 1)) return c.json({ error: "Bad date" }, 400);
-
+  if (!Number.isFinite(date) || date > Date.now() + 86_400_000 || date < Date.UTC(1990, 0, 1)) return { error: "Bad date" };
   let asset: AssetRow;
   try {
     asset = await ensureAsset(c.env, b.symbol);
   } catch (e) {
-    return c.json({ error: `Unknown asset: ${(e as Error).message}` }, 400);
+    return { error: `Unknown asset: ${(e as Error).message}` };
   }
   const currency = (b.currency ?? asset.currency).toUpperCase();
-  if (![asset.currency, "USD", "EUR"].includes(currency)) return c.json({ error: "Unsupported currency" }, 400);
+  if (![asset.currency, "USD", "EUR"].includes(currency)) return { error: "Unsupported currency" };
+  return { ok: { asset, quantity, price, fee, date, currency, type: b.type, note: b.note?.slice(0, 200) ?? null, broker: cleanBroker(b.broker) } };
+}
 
-  if (b.type === "sell" || b.type === "transfer_out") {
-    const { results } = await c.env.DB.prepare("SELECT * FROM transactions WHERE symbol = ? AND date <= ?").bind(asset.symbol, date).all<Tx>();
-    if (position(results).qty + 1e-9 < quantity) return c.json({ error: "You don't hold that many units on that date" }, 400);
-  }
+api.post("/transactions", async (c) => {
+  const b = await c.req.json<TxInput>();
+  const v = await validateInput(c, b);
+  if (!v.ok) return c.json({ error: v.error }, 400);
+  const t = v.ok;
+  const { results } = await c.env.DB.prepare("SELECT * FROM transactions WHERE symbol = ?").bind(t.asset.symbol).all<Tx>();
+  const probe = { ...t, id: Number.MAX_SAFE_INTEGER, symbol: t.asset.symbol } as unknown as Tx;
+  if (!sequenceOk([...results, probe])) return c.json({ error: "You don't hold that many units on that date" }, 400);
   let rate;
-  try {
-    rate = await getFxOn(c.env, currency, date);
-  } catch (e) {
-    return c.json({ error: (e as Error).message }, 502);
-  }
+  try { rate = await getFxOn(c.env, t.currency, t.date); } catch (e) { return c.json({ error: (e as Error).message }, 502); }
+  const applied = b.cashAdjust ? await applyCash(c.env, t.broker, t.currency, cashDelta(t)) : 0;
   const r = await c.env.DB.prepare(
-    "INSERT INTO transactions (symbol, type, quantity, price, fee, currency, rate_usd, rate_eur, date, note, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
-  ).bind(asset.symbol, b.type, quantity, price, fee, currency, rate.usd, rate.eur, date, b.note?.slice(0, 200) ?? null, Date.now()).first<{ id: number }>();
-  return c.json({ ok: true, id: r?.id });
+    "INSERT INTO transactions (symbol, type, quantity, price, fee, currency, rate_usd, rate_eur, date, note, broker, cash_applied, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) RETURNING id",
+  ).bind(t.asset.symbol, t.type, t.quantity, t.price, t.fee, t.currency, rate.usd, rate.eur, t.date, t.note, t.broker, applied, Date.now()).first<{ id: number }>();
+  return c.json({ ok: true, id: r?.id, cashApplied: applied });
+});
+
+api.put("/transactions/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  const old = await c.env.DB.prepare("SELECT * FROM transactions WHERE id = ?").bind(id).first<Tx>();
+  if (!old) return c.json({ error: "Not found" }, 404);
+  const b = await c.req.json<TxInput>();
+  const v = await validateInput(c, { ...b, symbol: old.symbol });
+  if (!v.ok) return c.json({ error: v.error }, 400);
+  const t = v.ok;
+  const { results } = await c.env.DB.prepare("SELECT * FROM transactions WHERE symbol = ? AND id != ?").bind(old.symbol, id).all<Tx>();
+  if (!sequenceOk([...results, { ...old, ...t, id } as unknown as Tx])) {
+    return c.json({ error: "That would sell more units than you held at some point. Check the dates and quantities." }, 400);
+  }
+  // Re-fetch the exchange rate only when date or currency changed.
+  let rate = { usd: old.rate_usd, eur: old.rate_eur };
+  if (t.currency !== old.currency || Math.floor(t.date / 86_400_000) !== Math.floor(old.date / 86_400_000)) {
+    try { rate = await getFxOn(c.env, t.currency, t.date); } catch (e) { return c.json({ error: (e as Error).message }, 502); }
+  }
+  // Undo the old cash movement, then apply the new one (if requested or previously applied).
+  if (old.cash_applied) await applyCash(c.env, old.broker, old.currency, -old.cash_applied);
+  const wantCash = b.cashAdjust ?? old.cash_applied !== 0;
+  const applied = wantCash ? await applyCash(c.env, t.broker, t.currency, cashDelta(t)) : 0;
+  await c.env.DB.prepare(
+    "UPDATE transactions SET type = ?, quantity = ?, price = ?, fee = ?, currency = ?, rate_usd = ?, rate_eur = ?, date = ?, note = ?, broker = ?, cash_applied = ? WHERE id = ?",
+  ).bind(t.type, t.quantity, t.price, t.fee, t.currency, rate.usd, rate.eur, t.date, t.note, t.broker, applied, id).run();
+  return c.json({ ok: true, cashApplied: applied });
 });
 
 api.delete("/transactions/:id", async (c) => {
   const id = Number(c.req.param("id"));
   const tx = await c.env.DB.prepare("SELECT * FROM transactions WHERE id = ?").bind(id).first<Tx>();
   if (!tx) return c.json({ error: "Not found" }, 404);
-  // Don't allow deleting a buy that later sells depend on.
-  const { results } = await c.env.DB.prepare("SELECT * FROM transactions WHERE symbol = ? AND id != ? ORDER BY date, id").bind(tx.symbol, id).all<Tx>();
-  let q = 0;
-  for (const t of results) {
-    q += t.type === "buy" || t.type === "transfer_in" ? t.quantity : -t.quantity;
-    if (q < -1e-9) return c.json({ error: "Delete the later sell first — it depends on this transaction" }, 400);
-  }
+  const { results } = await c.env.DB.prepare("SELECT * FROM transactions WHERE symbol = ? AND id != ?").bind(tx.symbol, id).all<Tx>();
+  if (!sequenceOk(results)) return c.json({ error: "Delete the later sell first — it depends on this transaction" }, 400);
+  if (tx.cash_applied) await applyCash(c.env, tx.broker, tx.currency, -tx.cash_applied);
   await c.env.DB.prepare("DELETE FROM transactions WHERE id = ?").bind(id).run();
   return c.json({ ok: true });
 });
 
+/** Tag many transactions with a broker at once (e.g. all untagged ones). */
+api.post("/transactions/assign-broker", async (c) => {
+  const { ids, broker, onlyUnassigned } = await c.req.json<{ ids?: number[]; broker: string; onlyUnassigned?: boolean }>();
+  const name = cleanBroker(broker);
+  if (!name) return c.json({ error: "Enter a broker name" }, 400);
+  if (onlyUnassigned) {
+    const r = await c.env.DB.prepare("UPDATE transactions SET broker = ? WHERE broker IS NULL OR broker = ''").bind(name).run();
+    return c.json({ ok: true, changed: r.meta.changes });
+  }
+  const list = (ids ?? []).map(Number).filter((n) => Number.isInteger(n)).slice(0, 1000);
+  if (!list.length) return c.json({ error: "Nothing selected" }, 400);
+  const r = await c.env.DB.prepare(`UPDATE transactions SET broker = ? WHERE id IN (${list.map(() => "?").join(",")})`).bind(name, ...list).run();
+  return c.json({ ok: true, changed: r.meta.changes });
+});
+
+// ---------- cash balances (per broker and currency) ----------
+const CASH_CURRENCIES = ["EUR", "USD", "GBP", "CHF", "DKK", "SEK", "NOK", "PLN", "JPY", "CAD", "AUD"];
+
+api.get("/cash", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT * FROM cash_accounts ORDER BY broker, currency").all<CashRow>();
+  return c.json(results);
+});
+
+api.put("/cash", async (c) => {
+  const { broker, currency, amount } = await c.req.json<{ broker: string; currency: string; amount: number }>();
+  const name = cleanBroker(broker);
+  const cur = String(currency ?? "").toUpperCase();
+  const amt = Number(amount);
+  if (!name) return c.json({ error: "Enter a broker name" }, 400);
+  if (!CASH_CURRENCIES.includes(cur)) return c.json({ error: "Unsupported currency" }, 400);
+  if (!Number.isFinite(amt) || Math.abs(amt) > 1e12) return c.json({ error: "Enter a valid amount" }, 400);
+  await c.env.DB.prepare(
+    "INSERT INTO cash_accounts (broker, currency, amount, updated_at) VALUES (?,?,?,?) ON CONFLICT(broker, currency) DO UPDATE SET amount = excluded.amount, updated_at = excluded.updated_at",
+  ).bind(name, cur, amt, Date.now()).run();
+  return c.json({ ok: true });
+});
+
+api.delete("/cash/:id", async (c) => {
+  await c.env.DB.prepare("DELETE FROM cash_accounts WHERE id = ?").bind(Number(c.req.param("id"))).run();
+  return c.json({ ok: true });
+});
+
+api.get("/brokers", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT broker FROM transactions WHERE broker IS NOT NULL AND broker != '' UNION SELECT broker FROM cash_accounts ORDER BY broker",
+  ).all<{ broker: string }>();
+  return c.json(results.map((r) => r.broker));
+});
+
 api.get("/transactions.csv", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT t.date, t.symbol, a.name, t.type, t.quantity, t.price, t.currency, t.fee, t.rate_usd, t.rate_eur, t.note FROM transactions t JOIN assets a USING (symbol) ORDER BY date",
+    "SELECT t.date, t.symbol, a.name, t.type, t.quantity, t.price, t.currency, t.fee, t.rate_usd, t.rate_eur, t.broker, t.note FROM transactions t JOIN assets a USING (symbol) ORDER BY date",
   ).all<Record<string, unknown>>();
   const esc = (v: unknown) => {
     let s = v == null ? "" : String(v);
     if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; // neutralise spreadsheet formula injection
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const header = ["date", "symbol", "name", "type", "quantity", "price", "currency", "fee", "rate_usd", "rate_eur", "note"];
+  const header = ["date", "symbol", "name", "type", "quantity", "price", "currency", "fee", "rate_usd", "rate_eur", "broker", "note"];
   const lines = results.map((r) => header.map((h) => esc(h === "date" ? new Date(r.date as number).toISOString() : r[h])).join(","));
   return new Response([header.join(","), ...lines].join("\n"), {
     headers: {

@@ -1,18 +1,18 @@
 import { useEffect, useState } from "react";
-import { api, type Alert, type Holding, type HistoryPoint, type Portfolio as P, type Range } from "../api";
+import { api, type Alert, type CashRow, type Holding, type HistoryPoint, type Portfolio as P, type Range } from "../api";
 import { useApp, useMoney } from "../context";
-import { dateShort, money, pct, pick, qty, ticker, timeHM, tone } from "../format";
+import { ago, dateShort, money, pct, pick, qty, ticker, timeHM, tone } from "../format";
 import { EquityChart, Sparkline } from "../components/Charts";
-import { AssetIcon, Card, Empty, ErrorNote, Segmented, Spinner } from "../components/ui";
+import { AssetIcon, Card, Empty, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
 import { AssetSearch } from "../components/AssetSearch";
-import { IDown, IEye, IEyeOff, IPlus, ITransfer, IUp } from "../components/Icons";
+import { IDown, IEye, IEyeOff, IPlus, ITransfer, ITrash, IUp, IWallet } from "../components/Icons";
 import { fit, useAlerts, useDesktop, useViewportHeight, useWatchlist } from "../hooks";
 import { displayPrice } from "./Markets";
 import { ViewSwitch } from "./Analytics";
 
 const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
-const TYPE_LABEL = { crypto: "Crypto", stock: "Stocks", etf: "ETFs" } as const;
-const TYPE_SHADE = { crypto: "#f5f5f7", stock: "#8e8e93", etf: "#48484d" } as const;
+const TYPE_LABEL = { crypto: "Crypto", stock: "Stocks", etf: "ETFs", cash: "Cash" } as const;
+const TYPE_SHADE = { crypto: "#f5f5f7", stock: "#8e8e93", etf: "#48484d", cash: "#30a46c" } as const;
 
 export function usePortfolio() {
   const { dataVersion } = useApp();
@@ -48,6 +48,8 @@ export function Portfolio() {
   const { data, err } = usePortfolio();
   const [range, setRange] = useState<Range>("1M");
   const [hist, setHist] = useState<HistoryPoint[] | null>(null);
+  const [brokerF, setBrokerF] = useState<string | null>(null);
+  const [cashOpen, setCashOpen] = useState(false);
 
   useEffect(() => {
     setHist(null);
@@ -58,7 +60,17 @@ export function Portfolio() {
   if (!data) return <div className="page center"><Spinner /></div>;
 
   const t = data.totals;
-  const total = pick(t.value, currency);
+  const hasCash = Math.abs(t.cash?.usd ?? 0) > 0.005;
+  const total = pick(t.total ?? t.value, currency);
+  // Optional broker filter: show only that broker's units of each holding.
+  const shown = !brokerF ? data.holdings : data.holdings
+    .filter((h) => (h.byBroker?.[brokerF] ?? 0) > 0)
+    .map((h) => {
+      const k = h.byBroker[brokerF] / h.quantity;
+      const sc = (x: { usd: number; eur: number }) => ({ usd: x.usd * k, eur: x.eur * k });
+      return { ...h, quantity: h.byBroker[brokerF], value: sc(h.value), cost: sc(h.cost), pnl: sc(h.pnl), day: sc(h.day) };
+    });
+  const shownTotal = shown.reduce((s2, h) => s2 + h.value.usd, 0);
   const [whole, cents] = money(total, currency, { decimals: 2 }).split(".");
   const costNow = pick(t.cost, currency);
   const unrealPct = costNow > 0 ? (pick(t.unrealized, currency) / costNow) * 100 : 0;
@@ -101,9 +113,10 @@ export function Portfolio() {
         <div className="sum-total">
           {desktop && <span className="label">Total value</span>}
           <div className="hero-value">{hidden ? <span>••••••</span> : <>{whole}<span className="cents">.{cents}</span></>}</div>
-          {currency === "USD"
-            ? <span className="sub-currency">≈ {money(t.value.eur, "EUR", { decimals: 2, hidden })}{desktop && ` · 1 EUR = ${data.eurUsd.toFixed(4)} USD`}</span>
-            : desktop && <span className="sub-currency">{data.holdings.length} assets</span>}
+          {currency === "USD" && <span className="sub-currency">≈ {money((t.total ?? t.value).eur, "EUR", { decimals: 2, hidden })}{desktop && ` · 1 EUR = ${data.eurUsd.toFixed(4)} USD`}</span>}
+          {hasCash
+            ? <span className="sub-currency">{fmt(t.value, { decimals: 0 })} invested · {fmt(t.cash, { decimals: 0 })} cash</span>
+            : currency === "EUR" && desktop && <span className="sub-currency">{data.holdings.length} assets</span>}
         </div>
         {kpis.map((k) => (
           <div key={k.label} className={`kpi kpi-${k.tone}`}>
@@ -148,15 +161,29 @@ export function Portfolio() {
                 <button className="primary" onClick={() => openTx({ type: "buy" })}>Add your first buy</button>
               </Empty>
             </Card>
-          ) : desktop ? <HoldingsTable holdings={data.holdings} total={t.value.usd} /> : <HoldingsList holdings={data.holdings} total={t.value.usd} />}
+          ) : (
+            <>
+              {brokerF && (
+                <div className="filter-bar">
+                  Showing <b>{brokerF}</b> only
+                  <button type="button" className="link small" onClick={() => setBrokerF(null)}>Show all brokers</button>
+                </div>
+              )}
+              {shown.length === 0
+                ? <Card><Empty>No holdings at {brokerF}{(data.brokers ?? []).find((b) => b.name === brokerF && Math.abs(b.cash.usd) > 0.005) ? " — only cash" : ""}. Tag transactions with this broker to see them here.</Empty></Card>
+                : desktop ? <HoldingsTable holdings={shown} total={shownTotal} /> : <HoldingsList holdings={shown} total={shownTotal} />}
+            </>
+          )}
         </div>
 
         <aside className="side-col">
-          {data.holdings.length > 0 && <Allocation holdings={data.holdings} total={t.value.usd} />}
+          {data.holdings.length > 0 && <Allocation holdings={data.holdings} total={t.value.usd} cash={t.cash?.usd ?? 0} />}
+          <Brokers data={data} selected={brokerF} onSelect={(b) => setBrokerF(b === brokerF ? null : b)} onCash={() => setCashOpen(true)} />
           {desktop && <AgentsCard />}
           {desktop && <WatchCard />}
         </aside>
       </div>
+      <CashSheet open={cashOpen} onClose={() => setCashOpen(false)} />
     </div>
   );
 }
@@ -224,13 +251,13 @@ function HoldingsTable({ holdings, total }: { holdings: Holding[]; total: number
   );
 }
 
-function Allocation({ holdings, total }: { holdings: Holding[]; total: number }) {
-  const t = total || 1;
-  const types = (["crypto", "stock", "etf"] as const)
-    .map((ty) => ({ ty, w: holdings.filter((h) => h.type === ty).reduce((s, h) => s + h.value.usd, 0) / t }))
+function Allocation({ holdings, total, cash = 0 }: { holdings: Holding[]; total: number; cash?: number }) {
+  const t = total + Math.max(0, cash) || 1;
+  const types = ([...(["crypto", "stock", "etf"] as const).map((ty) => ({ ty, w: holdings.filter((h) => h.type === ty).reduce((s, h) => s + h.value.usd, 0) / t })),
+    { ty: "cash" as const, w: Math.max(0, cash) / t }])
     .filter((x) => x.w > 0);
   const top = holdings[0];
-  const topW = top ? top.value.usd / t : 0;
+  const topW = top ? top.value.usd / (total || 1) : 0;
   return (
     <Card title="ALLOCATION" className="alloc-card">
       <div className="type-bar" aria-hidden="true">
@@ -288,5 +315,98 @@ function WatchCard() {
         </ul>
       )}
     </Card>
+  );
+}
+
+function Brokers({ data, selected, onSelect, onCash }: {
+  data: P; selected: string | null; onSelect: (b: string) => void; onCash: () => void;
+}) {
+  const { fmt } = useMoney();
+  const { bump } = useApp();
+  const [assignOpen, setAssignOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [err, setErr] = useState<unknown>(null);
+  const list = data.brokers ?? [];
+  const unassigned = list.find((b) => b.name === "Unassigned");
+  const assign = async () => {
+    setErr(null);
+    try { await api.assignBroker({ broker: name, onlyUnassigned: true }); setAssignOpen(false); setName(""); bump(); } catch (e) { setErr(e); }
+  };
+  return (
+    <Card title="BROKERS" action={<button type="button" className="link small" onClick={onCash}><IWallet size={14} /> Cash</button>}>
+      {list.length === 0 ? <p className="muted small">Tag transactions with a broker (Saxo, Bolero…) to see each account here.</p> : (
+        <ul className="list brokers">
+          {list.map((b) => (
+            <li key={b.name}>
+              <button type="button" className={`broker-row ${selected === b.name ? "on" : ""}`} aria-pressed={selected === b.name} onClick={() => onSelect(b.name)}>
+                <span className="row-main">
+                  <b>{b.name}</b>
+                  <span className="muted">{b.holdings} holding{b.holdings === 1 ? "" : "s"}{Math.abs(b.cash.usd) > 0.005 ? ` · ${fmt(b.cash, { decimals: 0 })} cash` : ""}</span>
+                </span>
+                <span className="row-end">
+                  <b>{fmt(b.total, { decimals: 0 })}</b>
+                  <span className={tone(b.pnl.usd)}>{fmt(b.pnl, { sign: true, decimals: 0 })}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {unassigned && unassigned.txs > 0 && (
+        assignOpen ? (
+          <form className="assign" onSubmit={(e) => { e.preventDefault(); assign(); }}>
+            <input list="broker-list-assign" value={name} onChange={(e) => setName(e.target.value)} placeholder="Broker name, e.g. Saxo" autoFocus required maxLength={40} />
+            <datalist id="broker-list-assign">{list.filter((b) => b.name !== "Unassigned").map((b) => <option key={b.name} value={b.name} />)}<option value="Saxo" /><option value="Bolero" /></datalist>
+            <button className="primary" type="submit">Assign</button>
+          </form>
+        ) : (
+          <button type="button" className="link small assign-link" onClick={() => setAssignOpen(true)}>
+            Assign {unassigned.txs} untagged transaction{unassigned.txs === 1 ? "" : "s"} to a broker
+          </button>
+        )
+      )}
+      <ErrorNote error={err} />
+    </Card>
+  );
+}
+
+function CashSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { bump } = useApp();
+  const [rows, setRows] = useState<CashRow[] | null>(null);
+  const [draft, setDraft] = useState<Record<number, string>>({});
+  const [n, setN] = useState({ broker: "", currency: "EUR", amount: "" });
+  const [err, setErr] = useState<unknown>(null);
+  const load = () => api.cash().then((r) => { setRows(r); setDraft(Object.fromEntries(r.map((x) => [x.id, String(x.amount)]))); }).catch(setErr);
+  useEffect(() => { if (open) { setErr(null); load(); } }, [open]);
+  const save = async (broker: string, currency: string, amount: string) => {
+    setErr(null);
+    try { await api.setCash({ broker, currency, amount: Number(amount.replace(",", ".")) }); await load(); bump(); } catch (e) { setErr(e); }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Cash balances">
+      <p className="muted small">Uninvested cash per broker. Buys and sells tagged with that broker can update it automatically.</p>
+      {!rows ? <Spinner /> : (
+        <ul className="list cash-list">
+          {rows.map((r) => (
+            <li key={r.id} className="row">
+              <span className="row-main"><b>{r.broker}</b><span className="muted">{r.currency} · updated {ago(r.updated_at)}</span></span>
+              <input className="cash-input" inputMode="decimal" aria-label={`${r.broker} ${r.currency} balance`} value={draft[r.id] ?? ""} onChange={(e) => setDraft((d) => ({ ...d, [r.id]: e.target.value }))}
+                onBlur={() => draft[r.id] !== String(r.amount) && save(r.broker, r.currency, draft[r.id] ?? "0")} />
+              <button type="button" className="icon-btn subtle" aria-label="Remove" onClick={async () => { await api.deleteCash(r.id); await load(); bump(); }}><ITrash size={15} /></button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="cash-add" onSubmit={(e) => { e.preventDefault(); save(n.broker, n.currency, n.amount).then(() => setN({ broker: "", currency: n.currency, amount: "" })); }}>
+        <input list="broker-list-cash" placeholder="Broker" value={n.broker} onChange={(e) => setN({ ...n, broker: e.target.value })} required maxLength={40} />
+        <datalist id="broker-list-cash"><option value="Saxo" /><option value="Bolero" /><option value="DEGIRO" /><option value="Kraken" /></datalist>
+        <select value={n.currency} onChange={(e) => setN({ ...n, currency: e.target.value })} aria-label="Currency">
+          {["EUR", "USD", "GBP", "CHF", "DKK", "SEK", "NOK", "PLN", "JPY", "CAD", "AUD"].map((c) => <option key={c}>{c}</option>)}
+        </select>
+        <input inputMode="decimal" placeholder="Amount" value={n.amount} onChange={(e) => setN({ ...n, amount: e.target.value })} required />
+        <button className="primary" type="submit">Add</button>
+      </form>
+      <ErrorNote error={err} />
+    </Sheet>
   );
 }

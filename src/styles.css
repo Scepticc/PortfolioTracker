@@ -307,6 +307,27 @@ td.down .stack-r small { color: var(--down); }
 .sc-label.hl { fill: #fff; font-weight: 700; }
 .perf-card .card-head { margin-bottom: 6px; }
 
+/* brokers, cash, backup */
+.filter-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: #0a84ff1a; border: 1px solid #0a84ff55; font-size: 13px; }
+.filter-bar .link { margin-left: auto; }
+.brokers { display: grid; gap: 6px; }
+.broker-row { width: 100%; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--line); }
+.broker-row:hover { border-color: var(--line-2); }
+.broker-row.on { border-color: #0a84ff; background: #0a84ff14; }
+.assign { display: flex; gap: 8px; margin-top: 10px; }
+.assign input { padding: 9px 12px; }
+.assign-link { margin-top: 10px; color: var(--warn); }
+.cash-list .row { gap: 10px; }
+.cash-input { width: 130px; flex: none; text-align: right; font-family: var(--mono); padding: 8px 10px; }
+.cash-add { display: grid; grid-template-columns: 1fr 86px 1fr auto; gap: 8px; margin-top: 12px; }
+.cash-add input, .cash-add select { padding: 9px 10px; }
+.backup-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.file-pick { position: relative; cursor: pointer; }
+.file-pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.restore-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--warn); }
+.auto-backups { margin-top: 14px; }
+.auto-backups .row { gap: 12px; }
+
 /* notifications */
 .notif-card { margin-bottom: 14px; }
 .notif-row { display: flex; align-items: center; gap: 12px; }

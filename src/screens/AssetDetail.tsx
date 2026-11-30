@@ -4,7 +4,7 @@ import { useApp, useMoney } from "../context";
 import { dateShort, dateTime, money, pct, pick, qty, ticker, timeHM, tone } from "../format";
 import { TradingChart } from "../components/TradingChart";
 import { AssetIcon, Badge, Card, ErrorNote, Segmented, Spinner } from "../components/ui";
-import { IBack, IBell, IDown, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
+import { IBack, IBell, IDown, IEdit, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
 import { AlertSheet } from "./Agents";
 import { fit, useDesktop, useViewportHeight } from "../hooks";
 
@@ -125,13 +125,14 @@ export function AssetDetail({ symbol }: { symbol: string }) {
             {d.transactions.length === 0 ? <p className="muted small">None yet.</p> : (
               <ul className="list">
                 {d.transactions.map((t) => (
-                  <li key={t.id} className="row">
+                  <li key={t.id} className="row clickable" onClick={() => openTx({ edit: { ...t, name: q.name } })}>
                     <span className={`tx-pill tx-${t.type}`}>{TX_LABEL[t.type]}</span>
                     <div className="row-main">
                       <b>{hidden ? "••" : qty(t.quantity)} @ {money(t.price, t.currency)}</b>
-                      <span className="muted">{dateTime(t.date)}{t.fee ? ` · fee ${money(t.fee, t.currency, { decimals: 2 })}` : ""}{t.note ? ` · ${t.note}` : ""}</span>
+                      <span className="muted">{dateTime(t.date)}{t.broker ? ` · ${t.broker}` : ""}{t.fee ? ` · fee ${money(t.fee, t.currency, { decimals: 2 })}` : ""}{t.note ? ` · ${t.note}` : ""}</span>
                     </div>
-                    <button className="icon-btn subtle" aria-label="Delete" onClick={() => del(t.id)}><ITrash size={16} /></button>
+                    <button className="icon-btn subtle" aria-label="Edit" onClick={(e) => { e.stopPropagation(); openTx({ edit: { ...t, name: q.name } }); }}><IEdit size={15} /></button>
+                    <button className="icon-btn subtle" aria-label="Delete" onClick={(e) => { e.stopPropagation(); del(t.id); }}><ITrash size={16} /></button>
                   </li>
                 ))}
               </ul>

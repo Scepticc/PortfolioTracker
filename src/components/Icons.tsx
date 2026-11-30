@@ -46,3 +46,5 @@ export const ISend = mk(<path d="M12 19V5m0 0-6 6m6-6 6 6" />);
 export const IChart = mk(<><path d="M3 20h18" /><path d="M5 16l4-5 3 3 5-7 2 2" /><circle cx="9" cy="11" r="1" /><circle cx="17" cy="7" r="1" /></>);
 export const ITarget = mk(<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" /></>);
 export const IGrid = mk(<><circle cx="6" cy="6" r="1.3" /><circle cx="12" cy="6" r="1.3" /><circle cx="18" cy="6" r="1.3" /><circle cx="6" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="18" cy="12" r="1.3" /><circle cx="6" cy="18" r="1.3" /><circle cx="12" cy="18" r="1.3" /><circle cx="18" cy="18" r="1.3" /></>);
+export const INews = mk(<><rect x="3.5" y="4.5" width="14" height="15" rx="2" /><path d="M17.5 8.5h2a1 1 0 0 1 1 1V17a2.5 2.5 0 0 1-5 0" /><path d="M7 8.5h7M7 12h7M7 15.5h4" /></>);
+export const IExternal = mk(<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" />);

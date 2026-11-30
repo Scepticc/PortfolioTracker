@@ -71,6 +71,9 @@ export interface Box3Year {
 }
 export type Targets = { mode: "type" | "asset"; weights: Record<string, number> };
 
+export interface NewsItem { id: string; title: string; publisher: string; link: string; time: number; thumb: string | null; tickers: string[] }
+export interface NewsEvent { kind: "move" | "high" | "low" | "dividend" | "alert"; symbol: string; title: string; detail: string; value?: number; time: number }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -120,6 +123,8 @@ export const api = {
   box3: () => req<{ years: Box3Year[] }>("/plan/box3"),
   targets: () => req<Targets>("/plan/targets"),
   saveTargets: (t: Targets) => req("/plan/targets", { method: "PUT", json: t }),
+  newsHoldings: () => req<{ symbols: { symbol: string; name: string; held: boolean }[]; events: NewsEvent[]; items: NewsItem[] }>("/news/holdings"),
+  newsMarket: () => req<{ snapshot: Quote[]; items: NewsItem[] }>("/news/market"),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

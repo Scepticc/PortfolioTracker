@@ -39,8 +39,8 @@ export interface SearchResult {
   exchange: string;
 }
 
-const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
-const YF = "https://query1.finance.yahoo.com";
+export const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+export const YF = "https://query1.finance.yahoo.com";
 
 const RANGE_MAP: Record<Range, { range: string; interval: string; ttl: number }> = {
   "1D": { range: "1d", interval: "5m", ttl: 120 },
@@ -60,7 +60,7 @@ function mapType(t: string | undefined): AssetType {
 }
 
 /** Yahoo quotes some LSE listings in pence (GBp). Normalize to major units. */
-function normCurrency(cur: string | undefined): { currency: string; factor: number } {
+export function normCurrency(cur: string | undefined): { currency: string; factor: number } {
   if (!cur) return { currency: "USD", factor: 1 };
   if (cur === "GBp" || cur === "GBX") return { currency: "GBP", factor: 0.01 };
   if (cur === "ZAc") return { currency: "ZAR", factor: 0.01 };
@@ -68,7 +68,7 @@ function normCurrency(cur: string | undefined): { currency: string; factor: numb
   return { currency: cur.toUpperCase(), factor: 1 };
 }
 
-async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
+export async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
   const hit = await env.CACHE.get(key, "json");
   if (hit) return hit as T;
   const val = await fn();
@@ -76,7 +76,7 @@ async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T
   return val;
 }
 
-async function yfChart(sym: string, params: string) {
+export async function yfChart(sym: string, params: string) {
   const res = await fetch(`${YF}/v8/finance/chart/${encodeURIComponent(sym)}?${params}&includePrePost=false`, {
     headers: { "User-Agent": UA, Accept: "application/json" },
   });
@@ -88,7 +88,7 @@ async function yfChart(sym: string, params: string) {
 }
 
 // ---------------- Mock provider ----------------
-const MOCK: Record<string, { name: string; type: AssetType; currency: string; exchange: string; base: number; vol: number }> = {
+export const MOCK: Record<string, { name: string; type: AssetType; currency: string; exchange: string; base: number; vol: number }> = {
   "AAPL": { name: "Apple Inc.", type: "stock", currency: "USD", exchange: "NASDAQ", base: 238, vol: 0.015 },
   "NVDA": { name: "NVIDIA Corporation", type: "stock", currency: "USD", exchange: "NASDAQ", base: 182, vol: 0.03 },
   "MU": { name: "Micron Technology", type: "stock", currency: "USD", exchange: "NASDAQ", base: 931, vol: 0.03 },
@@ -103,6 +103,11 @@ const MOCK: Record<string, { name: string; type: AssetType; currency: string; ex
   "ETH-USD": { name: "Ethereum", type: "crypto", currency: "USD", exchange: "CCC", base: 3620, vol: 0.035 },
   "XMR-USD": { name: "Monero", type: "crypto", currency: "USD", exchange: "CCC", base: 630, vol: 0.04 },
   "SOL-USD": { name: "Solana", type: "crypto", currency: "USD", exchange: "CCC", base: 241, vol: 0.045 },
+  "^IXIC": { name: "Nasdaq Composite", type: "stock", currency: "USD", exchange: "Index", base: 19800, vol: 0.013 },
+  "^AEX": { name: "AEX", type: "stock", currency: "EUR", exchange: "Index", base: 905, vol: 0.009 },
+  "^STOXX50E": { name: "Euro Stoxx 50", type: "stock", currency: "EUR", exchange: "Index", base: 4950, vol: 0.01 },
+  "GC=F": { name: "Gold", type: "stock", currency: "USD", exchange: "COMEX", base: 2650, vol: 0.008 },
+  "^TNX": { name: "US 10-year yield", type: "stock", currency: "USD", exchange: "Index", base: 4.3, vol: 0.015 },
   "^GSPC": { name: "S&P 500", type: "stock", currency: "USD", exchange: "Index", base: 6050, vol: 0.01 },
   "URTH": { name: "iShares MSCI World ETF", type: "etf", currency: "USD", exchange: "NYSE Arca", base: 168, vol: 0.009 },
   "EURUSD=X": { name: "EUR/USD", type: "stock", currency: "USD", exchange: "FX", base: 1.085, vol: 0.003 },

@@ -8,7 +8,8 @@ A private tracker for stocks, ETFs and crypto that runs entirely on Cloudflare. 
 - **Plan**: a Monte Carlo projection cone with goal probability, a rebalancing helper (by asset class or per asset, cash-only or full rebalance, allocation history), and a Box 3 overview with values on each 1 January, a tax estimate and CSV export.
 - **Asset charts**: candlesticks with volume, SMA 20/50, Bollinger bands, RSI 14 and MACD (each can be switched on or off), plus price-alert levels drawn on the chart. Tap **Add alert** and then a price on the chart to set an alert there.
 - **Markets**: search any stock, ETF or crypto, keep a watchlist, and see 24h movers.
-- **Flow**: a live order-book heatmap, net delta, liquidity walls, largest trades and the trade tape for crypto pairs (from Kraken's public API).
+- **News**: headlines for your holdings and watchlist (filter per asset), events (big moves, 1-year highs and lows, recent and estimated dividends, fired alerts), a market snapshot (S&P 500, Nasdaq, AEX, Euro Stoxx 50, Bitcoin, EUR/USD, gold, US 10-year yield) and general market news.
+- **Flow** (from a crypto's asset page): a live order-book heatmap, net delta, liquidity walls, largest trades and the trade tape for crypto pairs (from Kraken's public API).
 - **Agents**: price alerts such as "Ping me if XMR drops below 600". They're checked every 5 minutes by a cron job, even when the app is closed, and can optionally send to Telegram.
 - **Account**: currency, hide balances, auto-lock, passkeys, password, active sessions, security log, and CSV export.
 

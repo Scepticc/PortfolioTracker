@@ -77,7 +77,18 @@ app.onError((err, c) => {
 });
 
 export default {
-  fetch: app.fetch,
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/assets/")) {
+      const res = await env.ASSETS.fetch(request);
+      // Never answer a missing script/stylesheet with the HTML page.
+      if ((res.headers.get("Content-Type") ?? "").includes("text/html")) {
+        return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain", "Cache-Control": "no-store" } });
+      }
+      return res;
+    }
+    return app.fetch(request, env, ctx);
+  },
   async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
     await ensureSchema(env);
     // Each job reports its own success/failure to the health log (shown in Account → Data health).

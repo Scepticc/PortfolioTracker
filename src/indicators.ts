@@ -71,3 +71,20 @@ export function macd(xs: number[], fast = 12, slow = 26, signal = 9) {
   const hist: Num[] = line.map((x, i) => (x !== null && sig[i] !== null ? x - sig[i]! : null));
   return { line, signal: sig, hist };
 }
+
+/** Average True Range (Wilder), a volatility measure in price units. */
+export function atr(h: number[], l: number[], c: number[], n = 14): Num[] {
+  const out: Num[] = [];
+  let prev: number | null = null;
+  for (let i = 0; i < c.length; i++) {
+    const tr = i === 0 ? h[i] - l[i] : Math.max(h[i] - l[i], Math.abs(h[i] - c[i - 1]), Math.abs(l[i] - c[i - 1]));
+    if (i < n) {
+      prev = (prev ?? 0) + tr / n;
+      out.push(i === n - 1 ? prev : null);
+    } else {
+      prev = ((prev as number) * (n - 1) + tr) / n;
+      out.push(prev);
+    }
+  }
+  return out;
+}

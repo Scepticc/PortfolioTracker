@@ -10,6 +10,7 @@ import { news } from "./news";
 import { push } from "./push";
 import { ensureSchema } from "./schema";
 import { autoBackup, backup } from "./backup";
+import { dailyQuant, quant } from "./quant";
 import { verifyAccessJwt } from "./lib/access";
 
 const app = new Hono<AppEnv>().basePath("/api");
@@ -64,6 +65,7 @@ priv.route("/plan", plan);
 priv.route("/news", news);
 priv.route("/push", push);
 priv.route("/backup", backup);
+priv.route("/quant", quant);
 app.route("/", priv);
 
 app.notFound((c) => c.json({ error: "Not found" }, 404));
@@ -80,6 +82,7 @@ export default {
       Promise.all([
         evaluateAlerts(env),
         autoBackup(env).catch((e) => console.error("auto backup failed", e)),
+        dailyQuant(env).catch((e) => console.error("quant run failed", e)),
         // Housekeeping: drop expired sessions and old audit entries.
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run(),
         env.DB.prepare("DELETE FROM audit_log WHERE at < ?").bind(Date.now() - 180 * 86_400_000).run(),

@@ -85,6 +85,20 @@ export type TxBody = {
   note?: string; broker?: string | null; cashAdjust?: boolean;
 };
 
+export type QuantSignal = "strong_buy" | "buy" | "hold" | "weak" | "avoid";
+export interface QuantItem {
+  symbol: string; name: string; type: AssetType; currency: string; benchmark: string; asOf: number;
+  price: number; changePct: number; livePrice: number; liveChangePct: number; watched: boolean; held: boolean;
+  score: number; signal: QuantSignal; label: string;
+  parts: { trend: number | null; momentum: number | null; entry: number | null; rs: number | null; range: number | null };
+  reasons: { text: string; tone: "up" | "down" | "flat" }[];
+  indicators: { rsi: number | null; macdHist: number | null; sma20: number | null; sma50: number | null; sma200: number | null; pctB: number | null; atr: number; ret3m: number | null; bench3m: number | null; high52: number; low52: number };
+  levels: { entryLow: number; entryHigh: number; stop: number; target: number; rr: number };
+  backtest: { horizon: number; buy: QStat; strong: QStat; all: QStat };
+  chart: { t: number[]; c: number[]; s50: (number | null)[]; s200: (number | null)[]; up: (number | null)[]; lo: (number | null)[] };
+}
+export interface QStat { n: number; avg: number | null; win: number | null }
+
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string) {
     super(message);
@@ -148,6 +162,9 @@ export const api = {
   pushSubscribe: (subscription: PushSubscriptionJSON, device: string) => req("/push/subscribe", { method: "POST", json: { subscription, device } }),
   pushUnsubscribe: (endpoint: string) => req(`/push/subscribe?endpoint=${encodeURIComponent(endpoint)}`, { method: "DELETE" }),
   pushTest: () => req<{ results: { device: string; ok: boolean; status: number; error?: string }[] }>("/push/test", { method: "POST", json: {} }),
+  quantList: () => req<{ settings: { includeHeld: boolean; notify: boolean }; items: { symbol: string; name: string; type: AssetType; watched: boolean; held: boolean }[] }>("/quant"),
+  quantItem: (s: string) => req<QuantItem>(`/quant/item/${encodeURIComponent(s)}`),
+  quantSettings: (b: { includeHeld?: boolean; notify?: boolean }) => req<{ includeHeld: boolean; notify: boolean }>("/quant/settings", { method: "PUT", json: b }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

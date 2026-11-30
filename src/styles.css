@@ -307,6 +307,64 @@ td.down .stack-r small { color: var(--down); }
 .sc-label.hl { fill: #fff; font-weight: 700; }
 .perf-card .card-head { margin-bottom: 6px; }
 
+/* quant desk */
+.quant { display: grid; gap: 14px; }
+.quant-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.quant-head h2 { font-size: 20px; }
+.quant-head p { margin: 4px 0 0; max-width: 640px; }
+.quant-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.buy-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.sig-chip { font: 500 12px var(--mono); padding: 4px 9px; border-radius: 8px; border: 1px solid; }
+.quant-grid { display: grid; gap: 14px; }
+.quant-card { display: grid; gap: 10px; border-top: 3px solid var(--line-2); }
+.quant-card.skeleton { justify-items: start; min-height: 160px; align-content: start; }
+.quant-card.sig-strong { border-top-color: #32d74b; }
+.quant-card.sig-buy { border-top-color: #7ee28f; }
+.quant-card.sig-weak { border-top-color: #ff9f0a; }
+.quant-card.sig-avoid { border-top-color: #ff453a; }
+.q-head { display: flex; align-items: center; gap: 10px; }
+.q-asset { display: flex; align-items: center; gap: 10px; text-align: left; flex: 1; min-width: 0; }
+.q-asset span { display: grid; min-width: 0; }
+.q-asset small { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.q-price { display: grid; justify-items: end; font-family: var(--mono); }
+.q-price small { font-size: 11.5px; }
+.q-signal { display: flex; align-items: center; justify-content: space-between; }
+.sig-badge { font: 700 13px Inter, sans-serif; letter-spacing: 0.02em; padding: 5px 12px; border-radius: 99px; }
+.sig-badge.sig-strong, .sig-chip.sig-strong { background: #32d74b26; color: #32d74b; border-color: #32d74b80; }
+.sig-badge.sig-buy, .sig-chip.sig-buy { background: #7ee28f1f; color: #7ee28f; border-color: #7ee28f80; }
+.sig-badge.sig-hold { background: #ffffff12; color: #d1d1d6; }
+.sig-badge.sig-weak { background: #ff9f0a22; color: #ff9f0a; }
+.sig-badge.sig-avoid { background: #ff453a22; color: #ff6961; }
+.q-score { font: 12px var(--mono); color: var(--muted); }
+.q-score b { color: var(--text); font-size: 15px; }
+.score-bar { position: relative; display: grid; grid-template-columns: 30fr 12.5fr 15fr 12.5fr 30fr; height: 8px; border-radius: 4px; overflow: visible; gap: 2px; }
+.score-bar .zone { border-radius: 2px; }
+.score-bar .avoid { background: #ff453a55; } .score-bar .weak { background: #ff9f0a45; } .score-bar .hold { background: #ffffff1f; }
+.score-bar .buy { background: #7ee28f45; } .score-bar .strong { background: #32d74b66; }
+.score-bar i { position: absolute; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 2px #000; }
+.factors { display: grid; gap: 5px; }
+.factor { display: grid; grid-template-columns: 92px 1fr 44px; gap: 8px; align-items: center; font-size: 12px; }
+.f-label { color: var(--muted); }
+.f-track { position: relative; height: 6px; border-radius: 3px; background: var(--line); }
+.f-track::after { content: ""; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: #ffffff40; }
+.f-track i { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
+.f-track i.pos { background: var(--up); } .f-track i.neg { background: var(--down); }
+.f-val { font: 11px var(--mono); text-align: right; }
+.q-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 12.5px; color: #d1d1d6; }
+.q-reasons li { display: flex; gap: 6px; }
+.q-reasons li span { width: 12px; flex: none; }
+.q-reasons li.up span { color: var(--up); } .q-reasons li.down span { color: var(--down); } .q-reasons li.flat span { color: var(--muted); }
+.q-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 0; padding: 10px; border-radius: 10px; background: var(--panel-2); }
+.q-levels dt { font-size: 11px; color: var(--muted); }
+.q-levels dd { margin: 0; font: 500 13px var(--mono); }
+.q-levels small { font-size: 10.5px; color: var(--muted); }
+.q-levels .wide { grid-column: 1 / -1; }
+.q-backtest { margin: 0; font-size: 12px; color: #c7c7cc; line-height: 1.45; }
+.q-backtest em { color: var(--warn); font-style: normal; }
+.q-actions { display: flex; gap: 8px; }
+.q-actions button { flex: 1; justify-content: center; }
+.agents-sub { margin-top: 8px; }
+
 /* brokers, cash, backup */
 .filter-bar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-radius: 10px; background: #0a84ff1a; border: 1px solid #0a84ff55; font-size: 13px; }
 .filter-bar .link { margin-left: auto; }
@@ -623,6 +681,7 @@ td.down .stack-r small { color: var(--down); }
   .stat-tile b { font-size: 22px; }
   .grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .analytics, .plan { gap: 20px; }
+  .quant-grid { grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 18px; }
   .proj-form { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .proj-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .scen { width: auto; }

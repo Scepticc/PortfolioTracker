@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["worker"]
+  "include": ["worker", "src/indicators.ts"]
 }

@@ -95,8 +95,9 @@ async function loadSession(c: C): Promise<Session | null> {
   ).bind(idHash).first<{ created_at: number; last_seen_at: number; auth_at: number; expires_at: number; method: string; autolock_minutes: number }>();
   if (!row) return null;
   const now = Date.now();
-  const idleLimit = Math.max(1, row.autolock_minutes) * 60_000;
-  if (row.expires_at < now || now - row.last_seen_at > idleLimit) {
+  // autolock_minutes = 0 means "1 week": no idle timeout, only the 7-day session lifetime.
+  const idleExpired = row.autolock_minutes > 0 && now - row.last_seen_at > row.autolock_minutes * 60_000;
+  if (row.expires_at < now || idleExpired) {
     await c.env.DB.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
     return null;
   }
@@ -285,8 +286,8 @@ auth.post("/logout", async (c) => {
 auth.patch("/me/settings", async (c) => {
   const { currency, autolockMinutes, name } = await c.req.json<{ currency?: string; autolockMinutes?: number; name?: string }>();
   if (currency && !["EUR", "USD"].includes(currency)) return c.json({ error: "Bad currency" }, 400);
-  if (autolockMinutes !== undefined && (!Number.isInteger(autolockMinutes) || autolockMinutes < 1 || autolockMinutes > 60)) {
-    return c.json({ error: "Auto-lock must be 1–60 minutes" }, 400);
+  if (autolockMinutes !== undefined && (!Number.isInteger(autolockMinutes) || autolockMinutes < 0 || autolockMinutes > 60)) {
+    return c.json({ error: "Auto-lock must be 0 (weekly) or 1–60 minutes" }, 400);
   }
   if (name !== undefined && (!name.trim() || name.length > 60)) return c.json({ error: "Bad name" }, 400);
   await c.env.DB.prepare(

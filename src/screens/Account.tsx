@@ -99,8 +99,9 @@ export function Account() {
             <ul className="list">
               <Row icon={<IClock size={16} />} label="Auto-lock">
                 <Segmented size="sm" value={String(status.autolockMinutes ?? 5)} onChange={(v) => setAutolock(Number(v))}
-                  options={["1", "5", "15", "30"].map((v) => ({ value: v, label: `${v}m` }))} />
+                  options={["5", "15", "30", "0"].map((v) => ({ value: v, label: v === "0" ? "1 week" : `${v}m` }))} />
               </Row>
+              {status.autolockMinutes === 0 && <li className="hint pad-x">Stays unlocked on this device for up to 7 days. Balances still blur in the app switcher, and you can always tap Lock now.</li>}
               <Row icon={<IKey size={16} />} label="Password" value="Change" onClick={() => setSheet("password")} />
               <Row icon={<IShield size={16} />} label="Two-factor code" value="On · required" />
               <Row icon={<IHistory size={16} />} label="Security log" value="View" onClick={() => setSheet("log")} />

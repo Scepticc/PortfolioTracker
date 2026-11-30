@@ -67,7 +67,8 @@ export default function App() {
     if (!status?.authenticated) return;
     const mins = status.autolockMinutes ?? 5;
     const mark = () => (lastActive.current = Date.now());
-    const check = () => { if (Date.now() - lastActive.current > mins * 60_000) lock(); };
+    // 0 = weekly: stay unlocked until the 7-day session ends.
+    const check = () => { if (mins > 0 && Date.now() - lastActive.current > mins * 60_000) lock(); };
     const onVis = () => {
       setPrivacy(document.hidden);
       if (!document.hidden) check(); else mark();
@@ -116,7 +117,7 @@ export default function App() {
           <div className="sidebar-foot">
             <div className="sec-chip">
               <IShield size={15} />
-              {status.passkeys > 0 ? biometricLabel() : "Password + 2FA"} · locks in {status.autolockMinutes ?? 5} min
+              {status.passkeys > 0 ? biometricLabel() : "Password + 2FA"} · {status.autolockMinutes === 0 ? "unlock weekly" : `locks in ${status.autolockMinutes ?? 5} min`}
             </div>
             <button className="ghost" onClick={lock}>Lock now</button>
           </div>

@@ -5,7 +5,8 @@ import { money, pct, ticker, tone, type Cur } from "../format";
 import { AssetSearch } from "../components/AssetSearch";
 import { Sparkline } from "../components/Charts";
 import { AssetIcon, Empty, ErrorNote, Segmented, Spinner } from "../components/ui";
-import { IFilter } from "../components/Icons";
+import { IFilter, IStar } from "../components/Icons";
+import { useDesktop } from "../hooks";
 
 type Filter = "all" | "watch" | "crypto" | "stock" | "etf";
 
@@ -19,6 +20,7 @@ export function displayPrice(q: Pick<Quote, "price" | "currency">, cur: Cur, fx:
 
 export function Markets() {
   const { navigate, currency, dataVersion } = useApp();
+  const desktop = useDesktop();
   const [data, setData] = useState<Awaited<ReturnType<typeof api.markets>> | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [filter, setFilter] = useState<Filter>("all");
@@ -78,7 +80,39 @@ export function Markets() {
           <section className="card flush">
             <div className="section-head"><span className="label">{filter === "watch" ? "WATCHLIST" : "ASSETS"} · {rows.length}</span>
               <button className="label link" onClick={() => setSortDesc((s) => (s === null ? true : s ? false : null))}>24H CHANGE {sortDesc === null ? "" : sortDesc ? "↓" : "↑"}</button></div>
-            {rows.length === 0 ? <Empty>Nothing here yet.</Empty> : (
+            {rows.length === 0 ? <Empty>Nothing here yet.</Empty> : desktop ? (
+              <table className="markets-table">
+                <thead>
+                  <tr><th scope="col">Asset</th><th scope="col">Type</th><th scope="col">Exchange</th><th scope="col" className="w-spark">Today</th><th scope="col">Price</th><th scope="col">24h</th><th scope="col"><span className="sr-only">Watch</span></th></tr>
+                </thead>
+                <tbody>
+                  {rows.map((q) => {
+                    const watched = data.watchlist.includes(q.symbol);
+                    return (
+                      <tr key={q.symbol} className="clickable" onClick={() => open(q.symbol)}>
+                        <td>
+                          <div className="asset-cell">
+                            <AssetIcon symbol={q.symbol} size={32} />
+                            <span><b>{q.name}</b><small>{ticker(q.symbol)}{data.held.includes(q.symbol) && <span className="chip sm">held</span>}</small></span>
+                          </div>
+                        </td>
+                        <td className="muted">{q.type === "etf" ? "ETF" : q.type === "crypto" ? "Crypto" : "Stock"}</td>
+                        <td className="muted">{q.exchange}</td>
+                        <td className="w-spark"><Sparkline data={q.spark} tone={tone(q.changePct)} width={180} height={30} /></td>
+                        <td><b>{displayPrice(q, currency, data.fx)}</b></td>
+                        <td className={tone(q.changePct)}>{pct(q.changePct)}</td>
+                        <td>
+                          <button type="button" className={`icon-btn subtle ${watched ? "starred" : ""}`} aria-label={watched ? "Remove from watchlist" : "Add to watchlist"}
+                            onClick={(e) => { e.stopPropagation(); (watched ? api.unwatch(q.symbol) : api.watch(q.symbol)).then(load); }}>
+                            <IStar size={16} />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
               <ul className="list">
                 {rows.map((q) => (
                   <li key={q.symbol} className="row clickable" onClick={() => open(q.symbol)}>
@@ -88,7 +122,6 @@ export function Markets() {
                       <span className="muted">{ticker(q.symbol)}{data.held.includes(q.symbol) && " · held"}</span>
                     </div>
                     <Sparkline data={q.spark} tone={tone(q.changePct)} />
-                    <span className="desk-only muted small">{q.exchange}</span>
                     <div className="row-end">
                       <b>{displayPrice(q, currency, data.fx)}</b>
                       <span className={tone(q.changePct)}>{pct(q.changePct)}</span>

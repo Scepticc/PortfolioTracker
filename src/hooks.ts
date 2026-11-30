@@ -14,6 +14,19 @@ export function useMedia(query: string) {
 }
 export const useDesktop = () => useMedia("(min-width: 1000px)");
 
+/** Window height, so charts can grow to fill tall desktop screens. */
+export function useViewportHeight() {
+  const [h, setH] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const on = () => setH(window.innerHeight);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  return h;
+}
+/** Clamp a size between min and max. */
+export const fit = (v: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, v)));
+
 /** Alerts, refreshed with app data. */
 export function useAlerts() {
   const { dataVersion } = useApp();

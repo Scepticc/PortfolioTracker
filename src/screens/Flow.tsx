@@ -3,6 +3,7 @@ import { api, type FlowData } from "../api";
 import { useApp } from "../context";
 import { compact, money, ticker, timeHM } from "../format";
 import { AssetIcon, Card, ErrorNote, Segmented, Spinner } from "../components/ui";
+import { fit, useDesktop, useViewportHeight } from "../hooks";
 
 const COLS = 72;
 const ROWS = 34;
@@ -11,7 +12,7 @@ const DEFAULT_PAIRS = ["BTC-USD", "ETH-USD", "SOL-USD", "XMR-USD"];
 
 type Snap = { t: number; mid: number; levels: [number, number][] };
 
-function Heatmap({ snaps, walls }: { snaps: Snap[]; walls: FlowData["walls"] }) {
+function Heatmap({ snaps, walls, height = 260 }: { snaps: Snap[]; walls: FlowData["walls"]; height?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(320);
@@ -20,7 +21,7 @@ function Heatmap({ snaps, walls }: { snaps: Snap[]; walls: FlowData["walls"] }) 
     if (wrap.current) ro.observe(wrap.current);
     return () => ro.disconnect();
   }, []);
-  const H = 260, axisW = 44, padB = 18;
+  const H = height, axisW = 44, padB = 18;
 
   useEffect(() => {
     const cv = ref.current;
@@ -90,6 +91,8 @@ function Heatmap({ snaps, walls }: { snaps: Snap[]; walls: FlowData["walls"] }) 
 }
 
 export function Flow({ initial }: { initial?: string }) {
+  const desktop = useDesktop();
+  const vh = useViewportHeight();
   const { navigate } = useApp();
   const [pairs, setPairs] = useState<string[]>(DEFAULT_PAIRS);
   const symbol = initial && /-USD$/.test(initial) ? initial : pairs[0];
@@ -115,7 +118,7 @@ export function Flow({ initial }: { initial?: string }) {
         setData(d);
         setErr(null);
         const snap: Snap = { t: d.time, mid: d.mid, levels: [...d.bids, ...d.asks] };
-        setSnaps((s) => (s.length ? [...s, snap] : Array.from({ length: Math.floor(COLS * 0.6) }, (_, i) => ({ ...snap, t: d.time - (Math.floor(COLS * 0.6) - i) * POLL }))).slice(-COLS));
+        setSnaps((s) => (s.length ? [...s, snap] : Array.from({ length: COLS }, (_, i) => ({ ...snap, t: d.time - (COLS - i) * POLL }))).slice(-COLS));
       } catch (e) { if (live) setErr(e); }
     };
     tick();
@@ -148,7 +151,7 @@ export function Flow({ initial }: { initial?: string }) {
             </div>
             {view === "heatmap" ? (
               <Card className="flush-chart" title={`LIQUIDITY · ${ticker(symbol)}`} action={<span className="heat-legend">Low <i /> High</span>}>
-                <Heatmap snaps={snaps} walls={data.walls} />
+                <Heatmap snaps={snaps} walls={data.walls} height={desktop ? fit(vh - 330, 260, 600) : 260} />
               </Card>
             ) : (
               <Card title="TAPE">

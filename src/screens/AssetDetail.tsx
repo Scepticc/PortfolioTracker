@@ -6,6 +6,7 @@ import { TradingChart } from "../components/TradingChart";
 import { AssetIcon, Badge, Card, ErrorNote, Segmented, Spinner } from "../components/ui";
 import { IBack, IBell, IDown, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
 import { AlertSheet } from "./Agents";
+import { fit, useDesktop, useViewportHeight } from "../hooks";
 
 const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
 // Fetch extra history behind the visible window so SMA 50 / RSI / MACD are complete from the first candle.
@@ -16,6 +17,8 @@ const TX_LABEL = { buy: "Buy", sell: "Sell", transfer_in: "Transfer in", transfe
 export function AssetDetail({ symbol }: { symbol: string }) {
   const { openTx, navigate, dataVersion, bump, currency, hidden } = useApp();
   const { fmt, eurNote } = useMoney();
+  const desktop = useDesktop();
+  const vh = useViewportHeight();
   const [d, setD] = useState<D | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [range, setRange] = useState<Range>("1M");
@@ -74,6 +77,7 @@ export function AssetDetail({ symbol }: { symbol: string }) {
             {!hist ? <div className="chart-empty"><Spinner /></div> : (
               <TradingChart
                 key={range}
+                height={desktop ? fit(vh - 560, 280, 560) : 240}
                 onAlert={async (price) => {
                   await api.addAlert({ symbol, condition: price >= q.price ? "above" : "below", threshold: price });
                   setD(await api.asset(symbol));

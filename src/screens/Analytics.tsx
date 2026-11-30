@@ -6,7 +6,7 @@ import { Legend, MultiChart, type MSeries } from "../components/MultiChart";
 import { CorrMatrix, MonthlyHeatmap, PnlCalendar, RiskScatter, Sankey, Treemap, Waterfall } from "../components/Viz";
 import { Card, Empty, ErrorNote, Segmented, Spinner } from "../components/ui";
 import { usePortfolio } from "./Portfolio";
-import { useDesktop } from "../hooks";
+import { fit, useDesktop, useViewportHeight } from "../hooks";
 
 const RANGES: Range[] = ["1M", "3M", "1Y", "ALL"];
 const BENCH_COLORS: Record<string, string> = { "^GSPC": "#ff9f0a", URTH: "#0a84ff", "BTC-USD": "#bf5af2" };
@@ -73,6 +73,7 @@ function StatTiles({ s }: { s: RiskStats }) {
 export function Analytics() {
   const { currency, setCurrency, hidden, navigate, dataVersion } = useApp();
   const desktop = useDesktop();
+  const vh = useViewportHeight();
   const { data: pf } = usePortfolio();
   const [range, setRange] = useState<Range>("1Y");
   const [data, setData] = useState<A | null>(null);
@@ -151,7 +152,7 @@ export function Analytics() {
           { key: "g", name: gain >= 0 ? "Gain" : "Loss", color: gain >= 0 ? "#32d74b" : "#ff453a", value: hidden ? "••••" : money(gain, currency, { decimals: 0, sign: true }) },
         ]} />
         <MultiChart
-          t={data.t} series={charts.top} height={desktop ? 240 : 190} hover={hover} onHover={setHover}
+          t={data.t} series={charts.top} height={desktop ? fit(vh * 0.34, 240, 440) : 190} hover={hover} onHover={setHover}
           bands={[{ upper: charts.value, lower: charts.invested, color: "rgba(50,215,75,.16)", colorNeg: "rgba(255,69,58,.2)" }]}
           yFmt={axisMoney} xFmt={xFmt} showX={false} logScale={logScale}
         />
@@ -166,10 +167,10 @@ export function Analytics() {
           ]}
           onToggle={(k) => k !== "p" && setBenchOn((s) => ({ ...s, [k]: !s[k] }))}
         />
-        <MultiChart t={data.t} series={charts.ret} height={desktop ? 190 : 160} hover={hover} onHover={setHover} yFmt={axisPct} xFmt={xFmt} zero showX={false} />
+        <MultiChart t={data.t} series={charts.ret} height={desktop ? fit(vh * 0.26, 190, 340) : 160} hover={hover} onHover={setHover} yFmt={axisPct} xFmt={xFmt} zero showX={false} />
         <div className="mc-sep" />
         <MultiChart
-          t={data.t} series={charts.ddS} height={desktop ? 110 : 90} hover={hover} onHover={setHover} yFmt={axisPct} xFmt={xFmt}
+          t={data.t} series={charts.ddS} height={desktop ? fit(vh * 0.14, 110, 190) : 90} hover={hover} onHover={setHover} yFmt={axisPct} xFmt={xFmt}
           title={<span className="label">DRAWDOWN · <span className="down">{pctFmt(2)(charts.dd[h])}</span></span>}
         />
       </Card>
@@ -178,7 +179,7 @@ export function Analytics() {
         <Card title="HOLDINGS MAP · size = value, colour = today">
           {pf && pf.holdings.length ? (
             <Treemap
-              height={desktop ? 300 : 240}
+              height={desktop ? fit(vh * 0.38, 300, 480) : 240}
               onPick={(s) => navigate(`asset/${encodeURIComponent(s)}`)}
               items={pf.holdings.map((x) => ({
                 symbol: x.symbol, name: x.name, changePct: x.changePct,
@@ -189,7 +190,7 @@ export function Analytics() {
         </Card>
         <Card title={`RISK VS RETURN · ${range}`}>
           <RiskScatter
-            height={desktop ? 300 : 240}
+            height={desktop ? fit(vh * 0.38, 300, 480) : 240}
             points={[
               ...heldAssets.map((a) => ({ label: ticker(a.symbol).split(".")[0], vol: a.vol ?? NaN, ret: a.ret[c] ?? NaN, weight: a.weight ?? 0 })),
               ...(stats.volatility !== null && stats.totalReturn !== null ? [{ label: "Portfolio", vol: stats.volatility, ret: stats.totalReturn, weight: 0, highlight: true }] : []),
@@ -202,7 +203,7 @@ export function Analytics() {
       <div className="grid-2">
         <Card title={`CONTRIBUTION TO P/L · ${range}`}>
           <Waterfall
-            height={desktop ? 260 : 220}
+            height={desktop ? fit(vh * 0.34, 260, 420) : 220}
             fmt={(v) => (hidden ? "••" : compact(v, currency))}
             items={data.assets.filter((a) => a.contrib[c] !== null && Math.abs(a.contrib[c]!) > 0.005).map((a) => ({ label: ticker(a.symbol).split(".")[0], v: a.contrib[c]! }))}
           />
@@ -234,7 +235,7 @@ export function Analytics() {
         <Card title="WHERE YOUR MONEY WENT · all time">
           {!txs || !pf ? <Spinner /> : (
             <Sankey
-              height={desktop ? 320 : 280}
+              height={desktop ? fit(vh * 0.4, 320, 480) : 280}
               fmt={(v) => (hidden ? "••••" : compact(v, currency))}
               assets={sankeyRows(txs, pf.holdings, c)}
             />

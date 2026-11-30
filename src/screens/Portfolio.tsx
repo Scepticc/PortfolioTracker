@@ -6,7 +6,7 @@ import { EquityChart, Sparkline } from "../components/Charts";
 import { AssetIcon, Card, Empty, ErrorNote, Segmented, Spinner } from "../components/ui";
 import { AssetSearch } from "../components/AssetSearch";
 import { IDown, IEye, IEyeOff, IPlus, ITransfer, IUp } from "../components/Icons";
-import { useAlerts, useDesktop, useWatchlist } from "../hooks";
+import { fit, useAlerts, useDesktop, useViewportHeight, useWatchlist } from "../hooks";
 import { displayPrice } from "./Markets";
 import { ViewSwitch } from "./Analytics";
 
@@ -44,6 +44,7 @@ export function Portfolio() {
   const { hidden, toggleHidden, openTx, navigate, currency, setCurrency, dataVersion } = useApp();
   const { fmt } = useMoney();
   const desktop = useDesktop();
+  const vh = useViewportHeight();
   const { data, err } = usePortfolio();
   const [range, setRange] = useState<Range>("1M");
   const [hist, setHist] = useState<HistoryPoint[] | null>(null);
@@ -123,7 +124,7 @@ export function Portfolio() {
             {hist === null ? <div className="chart-empty"><Spinner /></div> : (
               <EquityChart
                 points={chartPts}
-                height={desktop ? 220 : 150}
+                height={desktop ? fit(vh - 560, 240, 560) : 150}
                 hidden={hidden}
                 format={(v) => money(v, currency, { decimals: 2 })}
                 labelFormat={range === "1D" ? timeHM : dateShort}

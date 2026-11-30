@@ -5,6 +5,7 @@ import { ago, dateTime, money, qty, ticker } from "../format";
 import { biometricLabel, defaultPasskeyName, passkeysSupported, registerPasskey } from "../auth";
 import { Card, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
 import { PinPad } from "../components/PinPad";
+import { QR } from "./Lock";
 import {
   IChevron, IClock, IGrid, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
 } from "../components/Icons";
@@ -32,7 +33,7 @@ export function Account() {
   const [passkeys, setPasskeys] = useState<Awaited<ReturnType<typeof api.passkeys>>>([]);
   const [sessions, setSessions] = useState<Awaited<ReturnType<typeof api.sessions>>>([]);
   const [txs, setTxs] = useState<Tx[] | null>(null);
-  const [sheet, setSheet] = useState<null | "history" | "password" | "log" | "pin">(null);
+  const [sheet, setSheet] = useState<null | "history" | "password" | "log" | "pin" | "totp">(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -108,7 +109,7 @@ export function Account() {
               </li>
               <Row icon={<IGrid size={16} />} label="App PIN" value={status.pin ? `On · ${status.pinLength ?? ""} digits` : "Set up"} onClick={() => setSheet("pin")} />
               <Row icon={<IKey size={16} />} label="Password" value="Change" onClick={() => setSheet("password")} />
-              <Row icon={<IShield size={16} />} label="Two-factor code" value="On · required" />
+              <Row icon={<IShield size={16} />} label="Two-factor code" value={status.totp !== false ? "On" : "Off"} onClick={() => setSheet("totp")} />
               <Row icon={<IHistory size={16} />} label="Security log" value="View" onClick={() => setSheet("log")} />
             </ul>
           </Card>
@@ -158,6 +159,7 @@ export function Account() {
       </Sheet>
       <PasswordSheet open={sheet === "password"} onClose={() => setSheet(null)} />
       <LogSheet open={sheet === "log"} onClose={() => setSheet(null)} />
+      <TotpSheet open={sheet === "totp"} on={status.totp !== false} onClose={() => { setSheet(null); refreshStatus(); }} />
       <PinSheet open={sheet === "pin"} hasPin={!!status.pin} onClose={() => { setSheet(null); refreshStatus(); }} />
     </div>
   );
@@ -249,6 +251,43 @@ function PinSheet({ open, hasPin, onClose }: { open: boolean; hasPin: boolean; o
           <p className="hint">Five wrong PINs sign the device out. The PIN only unlocks a device that already signed in with {biometricLabel()} or password + code this week.</p>
         </div>
       )}
+    </Sheet>
+  );
+}
+
+function TotpSheet({ open, on, onClose }: { open: boolean; on: boolean; onClose: () => void }) {
+  const [setup, setSetup] = useState<{ secret: string; otpauth: string } | null>(null);
+  const [code, setCode] = useState("");
+  const [err, setErr] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setSetup(null); setCode(""); setErr(null); } }, [open]);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null);
+    try { await fn(); } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  return (
+    <Sheet open={open} onClose={onClose} title="Two-factor code">
+      {on ? (
+        <div className="stack">
+          <p className="muted">Signing in with your password also asks for the 6-digit code from your authenticator app.</p>
+          <p className="hint">Turning it off means your password alone signs you in. Face ID, the app PIN and login rate-limiting still apply. If you use Cloudflare Access, that stays as a second lock.</p>
+          <button className="secondary big danger-text" disabled={busy} onClick={() => run(async () => { await api.disableTotp(); onClose(); })}>{busy ? <Spinner /> : null} Turn off two-factor code</button>
+        </div>
+      ) : setup ? (
+        <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api.confirmTotp(code); onClose(); }); }}>
+          <p className="muted">Scan with your authenticator app, then enter the code.</p>
+          <QR text={setup.otpauth} />
+          <code className="secret">{setup.secret.match(/.{1,4}/g)?.join(" ")}</code>
+          <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
+          <button className="primary big" disabled={busy || code.length !== 6}>Turn on</button>
+        </form>
+      ) : (
+        <div className="stack">
+          <p className="muted">Off: your password alone signs you in. Turn it on to also require a code from an authenticator app.</p>
+          <button className="primary big" disabled={busy} onClick={() => run(async () => setSetup(await api.startTotp()))}>{busy ? <Spinner /> : null} Set up two-factor code</button>
+        </div>
+      )}
+      <ErrorNote error={err} />
     </Sheet>
   );
 }

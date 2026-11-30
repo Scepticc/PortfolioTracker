@@ -8,7 +8,7 @@ import { IFaceId, IFingerprint, IKey, ILock, IShield } from "../components/Icons
 
 const BioIcon = (p: { size?: number }) => (biometricLabel() === "Face ID" ? <IFaceId {...p} /> : <IFingerprint {...p} />);
 
-function QR({ text }: { text: string }) {
+export function QR({ text }: { text: string }) {
   const cells = useMemo(() => {
     const q = qrcode(0, "M");
     q.addData(text);
@@ -47,6 +47,8 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
   const canPasskey = status.passkeys > 0 && passkeysSupported();
   // A locked device (signed in this week) can be opened with the PIN; otherwise a full sign-in is needed.
   const pinOk = !!(status.locked && status.pin);
+  const needCode = status.totp !== false;
+  const pwLabel = needCode ? "Use password + code" : "Use password";
   const [mode, setMode] = useState<"pin" | "passkey" | "password">(pinOk ? "pin" : canPasskey ? "passkey" : "password");
   const [pinErr, setPinErr] = useState<string | null>(null);
   const [shake, setShake] = useState(0);
@@ -88,7 +90,7 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
             shake={shake}
             extraKey={canPasskey ? { label: `Unlock with ${biometricLabel()}`, icon: <BioIcon size={26} />, onClick: () => run(loginWithPasskey) } : undefined}
           />
-          <button type="button" className="link" onClick={() => setMode("password")}>Use password + code</button>
+          <button type="button" className="link" onClick={() => setMode("password")}>{pwLabel}</button>
         </div>
       </>
     );
@@ -107,18 +109,18 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
             <button className="primary big xl" disabled={busy} onClick={() => run(loginWithPasskey)}>
               {busy ? <Spinner /> : <BioIcon size={22} />} Unlock with {biometricLabel()}
             </button>
-            <button className="secondary big" onClick={() => setMode("password")}>Use password + code</button>
+            <button className="secondary big" onClick={() => setMode("password")}>{pwLabel}</button>
           </>
         ) : (
           <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => loginWithPassword(password, code)); }}>
             <input type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="6-digit code from authenticator" aria-label="Authenticator code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
+            {needCode && <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="6-digit code from authenticator" aria-label="Authenticator code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />}
             <button className="primary big xl" disabled={busy}>{busy ? <Spinner /> : <ILock size={18} />} Unlock</button>
             {canPasskey && <button type="button" className="secondary big" onClick={() => setMode("passkey")}>Use {biometricLabel()} instead</button>}
           </form>
         )}
         <ErrorNote error={err} />
-        <div className="lock-status"><IShield size={13} /> {status.passkeys > 0 ? "PASSKEY · " : ""}2FA ON · AUTO-LOCK</div>
+        <div className="lock-status"><IShield size={13} /> {status.passkeys > 0 ? "PASSKEY · " : ""}{status.pin ? "PIN · " : ""}{status.totp !== false ? "2FA ON · " : ""}AUTO-LOCK</div>
       </div>
     </>
   );
@@ -186,7 +188,7 @@ function Setup({ onDone }: { onDone: () => Promise<void> }) {
 }
 
 /** Step-up confirmation for sensitive actions (adding/removing passkeys, changing password). */
-export function ReauthSheet({ open, onDone }: { open: boolean; onDone: (ok: boolean) => void }) {
+export function ReauthSheet({ open, onDone, totp = true }: { open: boolean; onDone: (ok: boolean) => void; totp?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [usePw, setUsePw] = useState(false);
@@ -209,7 +211,7 @@ export function ReauthSheet({ open, onDone }: { open: boolean; onDone: (ok: bool
       ) : (
         <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => loginWithPassword(password, code)); }}>
           <input type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
+          {totp && <input inputMode="numeric" autoComplete="one-time-code" maxLength={6} placeholder="6-digit code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />}
           <button className="primary big" disabled={busy}>Confirm</button>
         </form>
       )}

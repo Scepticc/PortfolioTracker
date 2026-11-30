@@ -27,7 +27,7 @@ You enter transactions by hand (buy, sell, transfer in, transfer out). **Prices 
 ## Security model
 
 1. **Passkeys (WebAuthn)** for Face ID / Touch ID, with `userVerification: required`. Biometrics never leave your device; the server only stores a public key.
-2. **Password + TOTP** as the fallback. Both are always required together. Passwords are hashed with PBKDF2-SHA256 (100k iterations, random salt), and a TOTP code can't be used twice.
+2. **Password, optionally with a TOTP code** as the fallback. The authenticator code can be switched on or off under Account → Security. Passwords are hashed with PBKDF2-SHA256 (100k iterations, random salt), and a TOTP code can't be used twice.
 3. **Single owner.** The first setup requires a `SETUP_TOKEN` secret, so nobody can claim your instance before you. After setup, no more accounts can be created.
 4. **Sessions** use a random 256-bit token in a `__Host-` cookie (`Secure`, `HttpOnly`, `SameSite=Strict`). Only its SHA-256 hash is stored. Sessions last at most 7 days, expire after the auto-lock idle time, and the token is rotated on every login. Any session can be revoked from Account.
 5. **Step-up re-auth.** Adding or removing passkeys and changing your password require a Face ID or password check from the last 5 minutes.

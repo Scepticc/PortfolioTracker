@@ -327,6 +327,7 @@ td.down .stack-r small { color: var(--down); }
   .pin-key { width: 66px; height: 66px; font-size: 26px; }
   .lock-inner:has(.pin-mode) .lock-logo img { width: 44px; height: 44px; }
 }
+.danger-text { color: #ff8a80; }
 .actions-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 /* chart pick mode (place alert) */

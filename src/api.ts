@@ -54,7 +54,7 @@ export interface AssetDetail {
   position: { qty: number; cost: Money; realized: Money; invested: Money; value: Money; pnl: Money };
 }
 export interface Status {
-  setupDone: boolean; authenticated: boolean; locked?: boolean; pin?: boolean; pinLength?: number; name?: string; passkeys: number;
+  setupDone: boolean; authenticated: boolean; locked?: boolean; pin?: boolean; pinLength?: number; totp?: boolean; name?: string; passkeys: number;
   currency?: "EUR" | "USD"; autolockMinutes?: number; memberSince?: number;
 }
 export interface FlowData {
@@ -135,4 +135,7 @@ export const api = {
   unlockPin: (pin: string) => req("/auth/unlock/pin", { method: "POST", json: { pin } }),
   setPin: (pin: string) => req("/auth/me/pin", { method: "PUT", json: { pin } }),
   removePin: () => req("/auth/me/pin", { method: "DELETE" }),
+  disableTotp: () => req("/auth/me/totp", { method: "DELETE" }),
+  startTotp: () => req<{ secret: string; otpauth: string }>("/auth/me/totp/start", { method: "POST", json: {} }),
+  confirmTotp: (code: string) => req("/auth/me/totp/confirm", { method: "POST", json: { code } }),
 };

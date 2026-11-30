@@ -148,6 +148,7 @@ export default function App() {
         </nav>
         <TxSheet prefill={tx} onClose={() => setTx(null)} />
         <ReauthSheet
+          totp={status.totp !== false}
           open={!!reauth}
           onDone={(ok) => { reauth?.(ok); setReauth(null); }}
         />

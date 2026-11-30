@@ -46,7 +46,7 @@ export async function audit(env: Env, event: string, c?: C, detail?: unknown) {
 async function getUser(env: Env) {
   return env.DB.prepare("SELECT * FROM users WHERE id = 1").first<{
     name: string; password_hash: string; password_salt: string; password_iter: number;
-    totp_secret: string; totp_last_step: number; webauthn_user_id: string;
+    totp_secret: string | null; totp_last_step: number; webauthn_user_id: string;
     currency: "EUR" | "USD"; autolock_minutes: number; created_at: number;
   }>();
 }
@@ -183,6 +183,7 @@ auth.get("/status", async (c) => {
     locked: st?.state === "locked",
     pin: !!pinRec,
     pinLength: pinRec?.len,
+    totp: user ? !!user.totp_secret : true,
     name: ok ? user!.name : undefined,
     passkeys: pk?.n ?? 0,
     currency: ok ? user!.currency : undefined,
@@ -279,15 +280,18 @@ auth.post("/login/password", async (c) => {
   if (!user) return c.json({ error: "Not set up" }, 400);
   const limited = await checkRateLimit(c);
   if (limited) return limited;
-  const { password, code } = await c.req.json<{ password: string; code: string }>();
+  const { password, code } = await c.req.json<{ password: string; code?: string }>();
   const pwOk = await verifyPassword(password ?? "", user.password_hash, user.password_salt, user.password_iter);
-  const step = await verifyTotp(user.totp_secret, (code ?? "").trim());
-  // Evaluate both before branching so timing doesn't reveal which factor failed.
-  if (!pwOk || step === null || step <= user.totp_last_step) {
+  // The authenticator code is optional (Account → Security). When on, both factors are checked
+  // before branching so timing doesn't reveal which one failed.
+  const totpOn = !!user.totp_secret;
+  const step = totpOn ? await verifyTotp(user.totp_secret!, (code ?? "").trim()) : null;
+  const totpOk = !totpOn || (step !== null && step > user.totp_last_step);
+  if (!pwOk || !totpOk) {
     await recordFailure(c, "login_failed", { method: "password" });
-    return c.json({ error: "Wrong password or code" }, 401);
+    return c.json({ error: totpOn ? "Wrong password or code" : "Wrong password" }, 401);
   }
-  await c.env.DB.prepare("UPDATE users SET totp_last_step = ? WHERE id = 1").bind(step).run();
+  if (totpOn) await c.env.DB.prepare("UPDATE users SET totp_last_step = ? WHERE id = 1").bind(step).run();
   await createSession(c, "password");
   return c.json({ ok: true });
 });
@@ -385,6 +389,36 @@ auth.post("/me/password", async (c) => {
     c.env.DB.prepare("DELETE FROM sessions WHERE id_hash != ?").bind(c.get("session").idHash), // sign out everywhere else
   ]);
   await audit(c.env, "password_changed", c);
+  return c.json({ ok: true });
+});
+
+// Two-factor code (authenticator app): optional
+auth.delete("/me/totp", async (c) => {
+  if (needsStepUp(c)) return stepUpResponse(c);
+  await c.env.DB.prepare("UPDATE users SET totp_secret = NULL, totp_last_step = 0 WHERE id = 1").run();
+  await audit(c.env, "totp_disabled", c);
+  return c.json({ ok: true });
+});
+
+auth.post("/me/totp/start", async (c) => {
+  if (needsStepUp(c)) return stepUpResponse(c);
+  const user = (await getUser(c.env))!;
+  const secret = base32Encode(randomBytes(20));
+  await c.env.CACHE.put("totp:pending", secret, { expirationTtl: 900 });
+  const label = encodeURIComponent(`${c.env.RP_NAME}:${user.name}`);
+  return c.json({ secret, otpauth: `otpauth://totp/${label}?secret=${secret}&issuer=${encodeURIComponent(c.env.RP_NAME)}&algorithm=SHA1&digits=6&period=30` });
+});
+
+auth.post("/me/totp/confirm", async (c) => {
+  if (needsStepUp(c)) return stepUpResponse(c);
+  const secret = await c.env.CACHE.get("totp:pending");
+  if (!secret) return c.json({ error: "Expired, start again" }, 400);
+  const { code } = await c.req.json<{ code: string }>();
+  const step = await verifyTotp(secret, (code ?? "").trim());
+  if (step === null) return c.json({ error: "Code doesn't match" }, 400);
+  await c.env.DB.prepare("UPDATE users SET totp_secret = ?, totp_last_step = ? WHERE id = 1").bind(secret, step).run();
+  await c.env.CACHE.delete("totp:pending");
+  await audit(c.env, "totp_enabled", c);
   return c.json({ ok: true });
 });
 

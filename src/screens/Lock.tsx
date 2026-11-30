@@ -34,7 +34,7 @@ function niceError(e: unknown) {
 export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: () => Promise<void> }) {
   return (
     <div className="lock">
-      <div className="lock-inner">
+      <div className={`lock-inner ${status.setupDone ? "is-login" : ""}`}>
         <div className="lock-logo"><img src="/icon.svg" alt="" width="64" height="64" /></div>
         {status.setupDone ? <Login status={status} onUnlocked={onUnlocked} /> : <Setup onDone={onUnlocked} />}
       </div>
@@ -57,24 +57,29 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
 
   return (
     <>
-      <h1>Portfolio is locked</h1>
-      <p className="muted">Unlock to see your holdings.</p>
-      {mode === "passkey" ? (
-        <>
-          <button className="primary big" disabled={busy} onClick={() => run(loginWithPasskey)}>
-            {busy ? <Spinner /> : <BioIcon size={20} />} Unlock with {biometricLabel()}
-          </button>
-          <button className="link" onClick={() => setMode("password")}>Use password instead</button>
-        </>
-      ) : (
-        <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => loginWithPassword(password, code)); }}>
-          <input type="password" autoComplete="current-password" placeholder="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-          <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="6-digit code from authenticator" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
-          <button className="primary big" disabled={busy}>{busy ? <Spinner /> : <ILock size={18} />} Unlock</button>
-          {canPasskey && <button type="button" className="link" onClick={() => setMode("passkey")}>Use {biometricLabel()} instead</button>}
-        </form>
-      )}
-      <ErrorNote error={err} />
+      <div className="lock-copy">
+        <h1>Portfolio is locked</h1>
+        <p className="muted">Your balances stay hidden until you unlock.</p>
+      </div>
+      <div className="lock-actions">
+        {mode === "passkey" ? (
+          <>
+            <button className="primary big xl" disabled={busy} onClick={() => run(loginWithPasskey)}>
+              {busy ? <Spinner /> : <BioIcon size={22} />} Unlock with {biometricLabel()}
+            </button>
+            <button className="secondary big" onClick={() => setMode("password")}>Use password + code</button>
+          </>
+        ) : (
+          <form className="stack" onSubmit={(e) => { e.preventDefault(); run(() => loginWithPassword(password, code)); }}>
+            <input type="password" autoComplete="current-password" placeholder="Password" aria-label="Password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+            <input inputMode="numeric" autoComplete="one-time-code" pattern="\d{6}" maxLength={6} placeholder="6-digit code from authenticator" aria-label="Authenticator code" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required />
+            <button className="primary big xl" disabled={busy}>{busy ? <Spinner /> : <ILock size={18} />} Unlock</button>
+            {canPasskey && <button type="button" className="secondary big" onClick={() => setMode("passkey")}>Use {biometricLabel()} instead</button>}
+          </form>
+        )}
+        <ErrorNote error={err} />
+        <div className="lock-status"><IShield size={13} /> {status.passkeys > 0 ? "PASSKEY · " : ""}2FA ON · AUTO-LOCK</div>
+      </div>
     </>
   );
 }

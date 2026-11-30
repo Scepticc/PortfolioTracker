@@ -44,7 +44,8 @@ export function compact(v: number, cur?: string) {
 
 export function pct(v: number, sign = true) {
   if (!Number.isFinite(v)) return "—";
-  return `${sign ? (v >= 0 ? "+" : "−") : ""}${Math.abs(v).toFixed(2)}%`;
+  // Arrows make direction readable without relying on red/green alone.
+  return `${sign ? (v >= 0 ? "▲ " : "▼ ") : ""}${Math.abs(v).toFixed(2)}%`;
 }
 
 export function qty(v: number) {

@@ -12,6 +12,9 @@ import { Account } from "./screens/Account";
 import { AssetDetail } from "./screens/AssetDetail";
 import { TxSheet } from "./screens/TxSheet";
 import { Spinner } from "./components/ui";
+import { IShield } from "./components/Icons";
+import { biometricLabel } from "./auth";
+import { useAlerts } from "./hooks";
 
 const TABS = [
   { id: "portfolio", label: "Portfolio", Icon: IPortfolio },
@@ -97,12 +100,19 @@ export default function App() {
   return (
     <Ctx.Provider value={ctx}>
       <div className={`app ${privacy ? "privacy" : ""}`}>
-        <nav className="sidebar">
+        <nav className="sidebar" aria-label="Main">
           <div className="brand"><img src="/icon.svg" alt="" width="28" height="28" /> Portfolio</div>
           {TABS.map(({ id, label, Icon }) => (
-            <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""}><Icon size={19} /> {label}</a>
+            <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""} aria-current={activeTab === id ? "page" : undefined}>
+              <Icon size={19} /> {label}
+              {id === "agents" && <AgentsBadge />}
+            </a>
           ))}
           <div className="sidebar-foot">
+            <div className="sec-chip">
+              <IShield size={15} />
+              {status.passkeys > 0 ? biometricLabel() : "Password + 2FA"} · locks in {status.autolockMinutes ?? 5} min
+            </div>
             <button className="ghost" onClick={lock}>Lock now</button>
           </div>
         </nav>
@@ -113,7 +123,7 @@ export default function App() {
             activeTab === "agents" ? <Agents /> :
             activeTab === "account" ? <Account /> : <Portfolio />}
         </main>
-        <nav className="tabbar">
+        <nav className="tabbar" aria-label="Tabs">
           {TABS.map(({ id, label, Icon }) => (
             <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""}>
               <span className="tab-icon"><Icon size={20} /></span>
@@ -130,4 +140,10 @@ export default function App() {
       </div>
     </Ctx.Provider>
   );
+}
+
+function AgentsBadge() {
+  const alerts = useAlerts();
+  const n = (alerts ?? []).filter((a) => a.status !== "paused").length;
+  return n > 0 ? <span className="nav-badge">{n}</span> : null;
 }

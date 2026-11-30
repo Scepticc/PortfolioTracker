@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, type Alert } from "../api";
 import { useApp } from "../context";
-import { ago, money, pct, ticker } from "../format";
+import { ago, ticker } from "../format";
+import { alertProgress } from "./Portfolio";
 import { AssetSearch } from "../components/AssetSearch";
 import { AssetIcon, Badge, Card, Empty, ErrorNote, Sheet, Spinner } from "../components/ui";
 import { IAgents, IPause, IPlay, ISend, ITrash } from "../components/Icons";
@@ -62,17 +63,6 @@ export function AlertSheet({ open, onClose, symbol, price }: { open: boolean; on
   );
 }
 
-function progress(a: Alert) {
-  const q = a.quote;
-  if (!q) return null;
-  if (a.condition === "above" || a.condition === "below") {
-    const dist = ((q.price - a.threshold) / a.threshold) * 100;
-    return { label: `${money(q.price, q.currency)} now`, detail: `${Math.abs(dist).toFixed(2)}% away`, fill: Math.max(0.04, 1 - Math.min(1, Math.abs(dist) / 20)) };
-  }
-  const want = a.condition === "change_up" ? a.threshold : -a.threshold;
-  return { label: `${pct(q.changePct)} today`, detail: `target ${pct(want)}`, fill: Math.max(0.04, Math.min(1, q.changePct / want)) };
-}
-
 export function Agents() {
   const { navigate } = useApp();
   const [data, setData] = useState<{ telegram: boolean; alerts: Alert[] } | null>(null);
@@ -92,12 +82,12 @@ export function Agents() {
             {!data?.telegram && " Add a Telegram bot (see README) to get push messages on your phone."}</p>
         </div>
         <div>
-          <div className="section-head"><span className="label">ACTIVE · {data?.alerts.length ?? 0}</span></div>
+          <div className="section-head"><span className="label">ACTIVE · {data?.alerts.length ?? 0}</span><span className="muted small">checked every 5 min</span></div>
           <ErrorNote error={err} />
           {!data ? <div className="center pad"><Spinner /></div> : data.alerts.length === 0 ? <Empty>No agents yet. Create one to get pinged on price moves.</Empty> : (
             <div className="stack">
               {data.alerts.map((a) => {
-                const pr = progress(a);
+                const pr = alertProgress(a);
                 return (
                   <Card key={a.id} className="agent">
                     <div className="agent-head">
@@ -110,7 +100,7 @@ export function Agents() {
                     <p className="quote-text">“Ping me if {a.text}”{a.note && <><br /><span className="muted">{a.note}</span></>}</p>
                     {pr && (
                       <div className="agent-meter">
-                        <span className="muted">{pr.label}</span>
+                        <span className="muted">{pr.now}</span>
                         <span className="meter"><i style={{ width: `${pr.fill * 100}%` }} /></span>
                         <span>{pr.detail}</span>
                       </div>

@@ -66,7 +66,14 @@ export function AssetDetail({ symbol }: { symbol: string }) {
 
           <Card className="chart-card" title={<>PRICE · {range} · {q.currency}</>} action={<Segmented size="sm" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r, label: r }))} />}>
             {!hist ? <div className="chart-empty"><Spinner /></div> : (
-              <EquityChart points={hist.t.map((t, i) => ({ t, v: hist.c[i] }))} format={(v) => money(v, q.currency)} labelFormat={range === "1D" ? timeHM : dateShort} />
+              <EquityChart
+                points={hist.t.map((t, i) => ({ t, v: hist.c[i] }))}
+                format={(v) => money(v, q.currency)}
+                labelFormat={range === "1D" ? timeHM : dateShort}
+                refLines={d.alerts
+                  .filter((a) => a.status !== "paused" && (a.condition === "above" || a.condition === "below"))
+                  .map((a) => ({ v: a.threshold, label: `alert ${money(a.threshold, q.currency)}` }))}
+              />
             )}
           </Card>
 

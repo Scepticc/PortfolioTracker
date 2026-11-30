@@ -15,8 +15,10 @@ function useWidth<T extends HTMLElement>() {
 export interface Pt { t: number; v: number }
 
 /** Equity chart from the design: dim volume-style bars under a bright line, with hover crosshair. */
-export function EquityChart({ points, height = 180, format, labelFormat, hidden }: {
+export function EquityChart({ points, height = 180, format, labelFormat, hidden, refLines = [] }: {
   points: Pt[]; height?: number; format: (v: number) => string; labelFormat: (t: number) => string; hidden?: boolean;
+  /** Dashed horizontal markers, e.g. price-alert levels. */
+  refLines?: { v: number; label: string }[];
 }) {
   const [ref, W] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -24,7 +26,7 @@ export function EquityChart({ points, height = 180, format, labelFormat, hidden 
 
   const geo = useMemo(() => {
     if (points.length < 2) return null;
-    const vs = points.map((p) => p.v);
+    const vs = [...points.map((p) => p.v), ...refLines.map((r) => r.v)];
     let lo = Math.min(...vs), hi = Math.max(...vs);
     if (hi - lo < 1e-9) { hi += 1; lo -= 1; }
     const span = hi - lo;
@@ -33,7 +35,7 @@ export function EquityChart({ points, height = 180, format, labelFormat, hidden 
     const y = (v: number) => padT + (1 - (v - lo) / (hi - lo)) * (H - padT - padB);
     const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join("");
     return { x, y, line };
-  }, [points, W, H]);
+  }, [points, refLines, W, H]);
 
   if (!geo) return <div ref={ref} className="chart-empty" style={{ height: H }}>Not enough data yet</div>;
   const n = points.length;
@@ -75,6 +77,12 @@ export function EquityChart({ points, height = 180, format, labelFormat, hidden 
           const y = geo.y(p.v);
           return <rect key={i} x={geo.x(i) - barW / 2} y={y} width={barW} height={H - padB - y} fill={i <= hi ? "url(#barfill)" : "url(#dots)"} />;
         })}
+        {refLines.map((r) => (
+          <g key={r.label} className="ref-line">
+            <line x1="0" x2={W} y1={geo.y(r.v)} y2={geo.y(r.v)} />
+            <text x="4" y={geo.y(r.v) - 5}>{r.label}</text>
+          </g>
+        ))}
         <path d={geo.line} className="line" />
         {hover !== null && <line x1={geo.x(hi)} x2={geo.x(hi)} y1={padT - 6} y2={H - padB} className="crosshair" />}
         <circle cx={geo.x(hi)} cy={geo.y(hp.v)} r="3.5" className="dot" />
@@ -106,22 +114,3 @@ export function Sparkline({ data, width = 64, height = 24, tone }: { data: numbe
     </svg>
   );
 }
-
-/** Segmented allocation bar ("||||||") from the design. */
-export function AllocationBar({ parts, ticks = 64 }: { parts: { key: string; weight: number }[]; ticks?: number }) {
-  const total = parts.reduce((s, p) => s + p.weight, 0) || 1;
-  const shades = ["#f2f2f2", "#b8b8bc", "#86868b", "#5e5e63", "#3f3f43", "#2c2c2f"];
-  const cells: string[] = [];
-  let acc = 0;
-  parts.forEach((p, i) => {
-    acc += p.weight / total;
-    while (cells.length < Math.round(acc * ticks)) cells.push(shades[Math.min(i, shades.length - 1)]);
-  });
-  while (cells.length < ticks) cells.push(shades[shades.length - 1]);
-  return (
-    <div className="alloc-bar" aria-hidden="true">
-      {cells.map((c, i) => <span key={i} style={{ background: c }} />)}
-    </div>
-  );
-}
-export const ALLOC_SHADES = ["#f2f2f2", "#b8b8bc", "#86868b", "#5e5e63", "#3f3f43", "#2c2c2f"];

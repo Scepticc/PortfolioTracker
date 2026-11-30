@@ -108,7 +108,7 @@ export default function App() {
     <Ctx.Provider value={ctx}>
       <div className={`app ${privacy ? "privacy" : ""}`}>
         <nav className="sidebar" aria-label="Main">
-          <div className="brand"><img src="/icon.svg" alt="" width="28" height="28" /> Portfolio</div>
+          <div className="brand"><img src="/icon.svg" alt="" width="30" height="30" /><span className="brand-text"><b>Vantage</b><small>See every angle</small></span></div>
           {TABS.map(({ id, label, Icon }) => (
             <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""} aria-current={activeTab === id ? "page" : undefined}>
               <Icon size={19} /> {label}

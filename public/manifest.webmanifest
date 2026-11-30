@@ -1,7 +1,7 @@
 {
-  "name": "Portfolio",
-  "short_name": "Portfolio",
-  "description": "Personal portfolio tracker for stocks, ETFs and crypto",
+  "name": "Vantage",
+  "short_name": "Vantage",
+  "description": "Vantage: see every angle of your stocks, ETFs and crypto",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

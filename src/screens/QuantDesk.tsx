@@ -4,7 +4,7 @@ import { useApp } from "../context";
 import { dateShort, money, pct, ticker, tone } from "../format";
 import { MultiChart } from "../components/MultiChart";
 import { AssetIcon, Card, Empty, ErrorNote, Spinner } from "../components/ui";
-import { IBell, IDown, IRefresh } from "../components/Icons";
+import { IAgents, IBell, IDown, IRefresh } from "../components/Icons";
 import { usePortfolio } from "./Portfolio";
 
 const SIG_CLASS: Record<QuantSignal, string> = { strong_buy: "sig-strong", buy: "sig-buy", hold: "sig-hold", weak: "sig-weak", avoid: "sig-avoid" };
@@ -64,6 +64,18 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
   const bt = q.backtest;
   const isBuy = q.signal === "buy" || q.signal === "strong_buy";
 
+  const addAgent = async () => {
+    // Watch for the next step up: Buy if it isn't one yet, otherwise Strong buy.
+    const threshold = q.score < 15 ? 15 : q.score < 40 ? 40 : 15;
+    try {
+      await api.addAlert({ symbol: q.symbol, condition: "quant_buy", threshold, repeat: true, note: "Quant agent" });
+      setNote(q.score >= 40
+        ? "Agent on: already Strong buy, you'll be pinged whenever it scores Buy or better again (max once a day)."
+        : `Agent on: you'll get a push when ${ticker(q.symbol)} scores ${threshold} or more (${threshold >= 40 ? "Strong buy" : "Buy"}).`);
+      bump();
+    } catch (e) { setNote(e instanceof Error ? e.message : "Could not create agent"); }
+  };
+
   const alertAtEntry = async () => {
     const level = Number(((L.entryLow + L.entryHigh) / 2).toPrecision(5));
     try {
@@ -121,7 +133,8 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
       </p>
       <div className="q-actions">
         <button type="button" className={isBuy ? "primary" : "ghost"} onClick={() => openTx({ symbol: q.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
-        <button type="button" className="ghost" onClick={alertAtEntry}><IBell size={14} /> Alert at entry</button>
+        <button type="button" className="ghost" onClick={addAgent} title="Push notification when this asset gets a (stronger) buy signal"><IAgents size={14} /> Agent</button>
+        <button type="button" className="ghost" onClick={alertAtEntry}><IBell size={14} /> Entry alert</button>
       </div>
       {note && <p className="small muted">{note}</p>}
     </Card>

@@ -14,6 +14,7 @@ const CONDITIONS: { value: Alert["condition"]; label: string }[] = [
   { value: "above", label: "rises above" },
   { value: "change_down", label: "falls by % today" },
   { value: "change_up", label: "gains by % today" },
+  { value: "quant_buy", label: "gets a quant Buy signal, score ≥" },
 ];
 
 function AlertForm({ symbol: initial, price, onSaved, telegram, push }: { symbol?: string; price?: number; onSaved: () => void; telegram?: boolean; push?: boolean }) {
@@ -36,15 +37,22 @@ function AlertForm({ symbol: initial, price, onSaved, telegram, push }: { symbol
 
   if (!symbol) return <AssetSearch onPick={(r) => setSymbol(r.symbol)} placeholder="Which asset should I watch?" />;
   const pctMode = condition.startsWith("change");
+  const quantMode = condition === "quant_buy";
   return (
     <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <p className="prompt">
         Ping me if <b className="chip" onClick={() => !initial && setSymbol("")}>{ticker(symbol)}</b>{" "}
-        <select value={condition} onChange={(e) => setCondition(e.target.value as Alert["condition"])}>
+        <select value={condition} onChange={(e) => {
+          const next = e.target.value as Alert["condition"];
+          setCondition(next);
+          if (next === "quant_buy") setThreshold("15");
+          else if (condition === "quant_buy") setThreshold(price ? (price * 0.95).toPrecision(5) : "");
+        }}>
           {CONDITIONS.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
         </select>{" "}
-        <input className="inline-num" inputMode="decimal" required value={threshold} onChange={(e) => setThreshold(e.target.value.replace(",", "."))} placeholder={pctMode ? "5" : "price"} />
+        <input className="inline-num" inputMode="decimal" required value={threshold} onChange={(e) => setThreshold(e.target.value.replace(",", "."))} placeholder={pctMode ? "5" : quantMode ? "15" : "price"} />
         {pctMode ? "%" : ""}
+        {quantMode && <span className="muted small"> (15 = Buy, 40 = Strong buy)</span>}
       </p>
       <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Note to self (optional), e.g. “consider buying more”" />
       <div className="form-foot">
@@ -97,7 +105,7 @@ export function Agents() {
                   <Card key={a.id} className="agent">
                     <div className="agent-head">
                       <AssetIcon symbol={a.symbol} size={28} />
-                      <b className="clickable" onClick={() => navigate(`asset/${encodeURIComponent(a.symbol)}`)}>{ticker(a.symbol)} {a.condition.startsWith("change") ? "move" : "level"} watch</b>
+                      <b className="clickable" onClick={() => navigate(`asset/${encodeURIComponent(a.symbol)}`)}>{ticker(a.symbol)} {a.condition === "quant_buy" ? "quant agent" : a.condition.startsWith("change") ? "move" : "level"} watch</b>
                       {a.status === "triggered" ? <Badge tone="up">● Triggered · {ago(a.triggered_at!)}</Badge>
                         : a.status === "paused" ? <Badge tone="flat">Paused</Badge>
                         : <Badge tone="info">● Watching{a.repeat ? " · repeat" : ""}</Badge>}

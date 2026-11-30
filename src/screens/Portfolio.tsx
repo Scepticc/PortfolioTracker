@@ -30,6 +30,11 @@ export function usePortfolio() {
 
 /** How close an alert is to firing, for the meter bars. */
 export function alertProgress(a: Alert) {
+  if (a.condition === "quant_buy") {
+    if (!a.quant) return { now: "analysing…", detail: `target ≥ ${a.threshold}`, fill: 0.04 };
+    const fill = Math.max(0.04, Math.min(1, (a.quant.score + 100) / (a.threshold + 100)));
+    return { now: `score ${a.quant.score > 0 ? "+" : ""}${a.quant.score} · ${a.quant.label}`, detail: `target ≥ ${a.threshold}`, fill };
+  }
   const q = a.quote;
   if (!q) return null;
   if (a.condition === "above" || a.condition === "below") {

@@ -24,6 +24,29 @@ async function upgrade(env: Env) {
     )`,
   ));
   await env.DB.batch(stmts);
+
+  // v3: alerts can be "quant agents" (condition quant_buy). SQLite can't alter a CHECK
+  // constraint, so rebuild the table once, copying every existing alert.
+  const alertsSql = await env.DB.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'alerts'").first<{ sql: string }>();
+  if (alertsSql && !alertsSql.sql.includes("quant_buy")) {
+    await env.DB.batch([
+      env.DB.prepare(`CREATE TABLE alerts_v3 (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        symbol TEXT NOT NULL REFERENCES assets(symbol),
+        condition TEXT NOT NULL CHECK (condition IN ('above','below','change_up','change_down','quant_buy')),
+        threshold REAL NOT NULL,
+        note TEXT,
+        status TEXT NOT NULL DEFAULT 'watching' CHECK (status IN ('watching','triggered','paused')),
+        repeat INTEGER NOT NULL DEFAULT 0,
+        last_price REAL,
+        triggered_at INTEGER,
+        created_at INTEGER NOT NULL
+      )`),
+      env.DB.prepare("INSERT INTO alerts_v3 (id, symbol, condition, threshold, note, status, repeat, last_price, triggered_at, created_at) SELECT id, symbol, condition, threshold, note, status, repeat, last_price, triggered_at, created_at FROM alerts"),
+      env.DB.prepare("DROP TABLE alerts"),
+      env.DB.prepare("ALTER TABLE alerts_v3 RENAME TO alerts"),
+    ]);
+  }
 }
 
 export function ensureSchema(env: Env) {

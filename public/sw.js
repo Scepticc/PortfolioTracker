@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and caches only the static shell.
 // API responses are never cached (they're private and must stay fresh).
-const CACHE = "shell-v2";
+const CACHE = "shell-v3";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/icon.svg", "/manifest.webmanifest"])));
   self.skipWaiting();
@@ -29,7 +29,7 @@ self.addEventListener("fetch", (e) => {
 
 // ---- Push notifications (agent alerts) ----
 self.addEventListener("push", (e) => {
-  let msg = { title: "Portfolio", body: "", url: "/" };
+  let msg = { title: "Vantage", body: "", url: "/" };
   try { msg = { ...msg, ...e.data.json() }; } catch { /* plain or empty payload */ }
   e.waitUntil(self.registration.showNotification(msg.title, {
     body: msg.body,

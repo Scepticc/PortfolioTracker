@@ -1,4 +1,6 @@
-# Portfolio Tracker
+# Vantage
+
+*See every angle.* A personal portfolio tracker
 
 A private tracker for stocks, ETFs and crypto that runs entirely on Cloudflare. It works as an app on iPhone (Face ID) and on a MacBook (Touch ID).
 
@@ -13,7 +15,7 @@ A private tracker for stocks, ETFs and crypto that runs entirely on Cloudflare. 
 - **Markets**: search any stock, ETF or crypto, keep a watchlist, and see 24h movers.
 - **News**: headlines for your holdings and watchlist (filter per asset), events (big moves, 1-year highs and lows, recent and estimated dividends, fired alerts), a market snapshot (S&P 500, Nasdaq, AEX, Euro Stoxx 50, Bitcoin, EUR/USD, gold, US 10-year yield) and general market news.
 - **Flow** (from a crypto's asset page): a live order-book heatmap, net delta, liquidity walls, largest trades and the trade tape for crypto pairs (from Kraken's public API).
-- **Quant desk** (Agents tab): daily technical analysis of your starred assets, and optionally your holdings. Five factors (trend, momentum, entry timing, relative strength, 52-week range) give a score from −100 to +100 and a Strong buy / Buy / Hold / Weak / Avoid signal. Each card shows its reasons, an entry zone, a stop-loss and target from ATR, a position size that risks 1% of the portfolio (capped at 20%), and a 2-year backtest of the signal. A push notification arrives when an asset turns to Buy. These are mechanical signals, not financial advice.
+- **Quant desk** (Agents tab): daily technical analysis of your starred assets, and optionally your holdings. Five factors (trend, momentum, entry timing, relative strength, 52-week range) give a score from −100 to +100 and a Strong buy / Buy / Hold / Weak / Avoid signal. Each card shows its reasons, an entry zone, a stop-loss and target from ATR, a position size that risks 1% of the portfolio (capped at 20%), and a 2-year backtest of the signal. A push notification arrives when an asset turns to Buy. **Quant agents** (Agents → New agent → "gets a quant Buy signal, score ≥", or the **Agent** button on a card) watch one asset and notify you when its score reaches your threshold (15 = Buy, 40 = Strong buy). These are mechanical signals, not financial advice.
 - **Agents**: price alerts such as "Ping me if XMR drops below 600". They're checked every 5 minutes by a cron job, even when the app is closed, and can optionally send to Telegram.
 - **Account**: currency, hide balances, auto-lock, passkeys, password, active sessions, security log, and CSV export.
 

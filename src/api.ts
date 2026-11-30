@@ -51,7 +51,8 @@ export interface Tx {
   broker?: string | null; cash_applied?: number;
 }
 export interface Alert {
-  id: number; symbol: string; name: string; condition: "above" | "below" | "change_up" | "change_down";
+  id: number; symbol: string; name: string; condition: "above" | "below" | "change_up" | "change_down" | "quant_buy";
+  quant?: { score: number; label: string; signal: QuantSignal; asOf: number } | null;
   threshold: number; note: string | null; status: "watching" | "triggered" | "paused"; repeat: number;
   last_price: number | null; triggered_at: number | null; created_at: number; text: string; quote: Quote | null;
 }

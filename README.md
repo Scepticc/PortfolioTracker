@@ -87,6 +87,10 @@ After setup you can delete the token (`npx wrangler secret delete SETUP_TOKEN`).
 4. **SSL/TLS.** Turn on *Always Use HTTPS*, set *Minimum TLS* to 1.2, and enable HSTS.
 5. **Bot Fight Mode.** Turn it on under Security → Bots.
 
+### Push notifications
+
+Open **Agents → Notifications → Turn on** on each device. On iPhone, first add the app to your Home Screen (Safari → Share → Add to Home Screen) and open it from there. No setup is needed on Cloudflare: the Worker creates its own VAPID keys on first use and stores them in KV.
+
 ### Optional: Telegram alerts
 
 Create a bot with @BotFather, send it a message, and get your chat id from `https://api.telegram.org/bot<TOKEN>/getUpdates`. Then:

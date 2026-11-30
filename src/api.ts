@@ -115,7 +115,7 @@ export const api = {
   addTx: (t: { symbol: string; type: TxType; quantity: number; price: number; fee: number; currency: string; date: number; note?: string }) =>
     req<{ ok: true }>("/transactions", { method: "POST", json: t }),
   deleteTx: (id: number) => req(`/transactions/${id}`, { method: "DELETE" }),
-  alerts: () => req<{ telegram: boolean; alerts: Alert[] }>("/alerts"),
+  alerts: () => req<{ telegram: boolean; pushDevices: number; alerts: Alert[] }>("/alerts"),
   addAlert: (a: { symbol: string; condition: Alert["condition"]; threshold: number; note?: string; repeat?: boolean }) =>
     req("/alerts", { method: "POST", json: a }),
   setAlert: (id: number, status: "watching" | "paused") => req(`/alerts/${id}`, { method: "PATCH", json: { status } }),
@@ -125,6 +125,10 @@ export const api = {
   saveTargets: (t: Targets) => req("/plan/targets", { method: "PUT", json: t }),
   newsHoldings: () => req<{ symbols: { symbol: string; name: string; held: boolean }[]; events: NewsEvent[]; items: NewsItem[] }>("/news/holdings"),
   newsMarket: () => req<{ snapshot: Quote[]; items: NewsItem[] }>("/news/market"),
+  pushKey: () => req<{ publicKey: string; devices: { device: string; created: number; endpoint: string }[] }>("/push/key"),
+  pushSubscribe: (subscription: PushSubscriptionJSON, device: string) => req("/push/subscribe", { method: "POST", json: { subscription, device } }),
+  pushUnsubscribe: (endpoint: string) => req(`/push/subscribe?endpoint=${encodeURIComponent(endpoint)}`, { method: "DELETE" }),
+  pushTest: () => req<{ results: { device: string; ok: boolean; status: number; error?: string }[] }>("/push/test", { method: "POST", json: {} }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

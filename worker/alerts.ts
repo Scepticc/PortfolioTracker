@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { getQuotes } from "./prices";
 import { ensureAsset } from "./portfolio";
+import { pushAll } from "./push";
 
 interface Alert {
   id: number; symbol: string; condition: "above" | "below" | "change_up" | "change_down";
@@ -47,7 +48,11 @@ export async function evaluateAlerts(env: Env) {
       (a.condition === "change_down" && q.changePct <= -a.threshold);
     const cooling = a.repeat && a.triggered_at && now - a.triggered_at < REPEAT_COOLDOWN;
     if (hit && !cooling) {
-      await notify(env, `🔔 ${describe(a)} — now ${q.price.toFixed(2)} ${q.currency} (${q.changePct.toFixed(2)}%)${a.note ? `\n${a.note}` : ""}`);
+      const body = `Now ${q.price.toFixed(2)} ${q.currency} (${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}% today)${a.note ? ` · ${a.note}` : ""}`;
+      await Promise.all([
+        notify(env, `🔔 ${describe(a)}\n${body}`),
+        pushAll(env, { title: `${describe(a)}`, body, url: `/#/asset/${encodeURIComponent(a.symbol)}`, tag: `alert-${a.id}` }).catch((e) => console.warn("push failed", e)),
+      ]);
       stmts.push(env.DB.prepare("UPDATE alerts SET status = ?, triggered_at = ?, last_price = ? WHERE id = ?")
         .bind(a.repeat ? "watching" : "triggered", now, q.price, a.id));
     } else {
@@ -66,6 +71,7 @@ alerts.get("/", async (c) => {
   const quotes = await getQuotes(c.env, results.map((a) => a.symbol));
   return c.json({
     telegram: !!(c.env.TELEGRAM_BOT_TOKEN && c.env.TELEGRAM_CHAT_ID),
+    pushDevices: ((await c.env.CACHE.get<unknown[]>("push:subs", "json")) ?? []).length,
     alerts: results.map((a) => ({ ...a, text: describe(a), quote: quotes[a.symbol] ?? null })),
   });
 });

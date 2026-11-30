@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
+import { disablePush, enablePush, pushState, type PushState } from "../push";
 import { api, type Alert } from "../api";
 import { useApp } from "../context";
 import { ago, ticker } from "../format";
 import { alertProgress } from "./Portfolio";
 import { AssetSearch } from "../components/AssetSearch";
 import { AssetIcon, Badge, Card, Empty, ErrorNote, Sheet, Spinner } from "../components/ui";
-import { IAgents, IPause, IPlay, ISend, ITrash } from "../components/Icons";
+import { IAgents, IBell, IPause, IPlay, ISend, ITrash } from "../components/Icons";
 
 const CONDITIONS: { value: Alert["condition"]; label: string }[] = [
   { value: "below", label: "drops below" },
@@ -14,7 +15,7 @@ const CONDITIONS: { value: Alert["condition"]; label: string }[] = [
   { value: "change_up", label: "gains by % today" },
 ];
 
-function AlertForm({ symbol: initial, price, onSaved, telegram }: { symbol?: string; price?: number; onSaved: () => void; telegram?: boolean }) {
+function AlertForm({ symbol: initial, price, onSaved, telegram, push }: { symbol?: string; price?: number; onSaved: () => void; telegram?: boolean; push?: boolean }) {
   const [symbol, setSymbol] = useState(initial ?? "");
   const [condition, setCondition] = useState<Alert["condition"]>("below");
   const [threshold, setThreshold] = useState(price ? (price * 0.95).toPrecision(5) : "");
@@ -46,7 +47,7 @@ function AlertForm({ symbol: initial, price, onSaved, telegram }: { symbol?: str
       </p>
       <input value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="Note to self (optional), e.g. “consider buying more”" />
       <div className="form-foot">
-        <span className="small muted">Notify via <span className="chip sm">In app</span>{telegram && <span className="chip sm">Telegram</span>}
+        <span className="small muted">Notify via {push && <span className="chip sm push-on">Push</span>}<span className="chip sm">In app</span>{telegram && <span className="chip sm">Telegram</span>}
           <label className="check"><input type="checkbox" checked={repeat} onChange={(e) => setRepeat(e.target.checked)} /> repeat</label></span>
         <button className="primary" disabled={busy}>{busy ? <Spinner /> : <ISend size={14} />} Deploy</button>
       </div>
@@ -65,7 +66,7 @@ export function AlertSheet({ open, onClose, symbol, price }: { open: boolean; on
 
 export function Agents() {
   const { navigate } = useApp();
-  const [data, setData] = useState<{ telegram: boolean; alerts: Alert[] } | null>(null);
+  const [data, setData] = useState<{ telegram: boolean; pushDevices: number; alerts: Alert[] } | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const load = () => api.alerts().then(setData).catch(setErr);
   useEffect(() => { load(); const id = setInterval(load, 60_000); return () => clearInterval(id); }, []);
@@ -75,11 +76,12 @@ export function Agents() {
       <header className="page-head"><h1>Agents</h1></header>
       <div className="two-col">
         <div>
+          <NotificationsCard onChange={load} />
           <Card className="composer" title={<><IAgents size={14} /> NEW AGENT</>}>
-            <AlertForm onSaved={load} telegram={data?.telegram} />
+            <AlertForm onSaved={load} telegram={data?.telegram} push={(data?.pushDevices ?? 0) > 0} />
           </Card>
           <p className="hint pad-x">Agents watch prices every 5 minutes, even when the app is closed.
-            {!data?.telegram && " Add a Telegram bot (see README) to get push messages on your phone."}</p>
+          </p>
         </div>
         <div>
           <div className="section-head"><span className="label">ACTIVE · {data?.alerts.length ?? 0}</span><span className="muted small">checked every 5 min</span></div>
@@ -120,5 +122,65 @@ export function Agents() {
         </div>
       </div>
     </div>
+  );
+}
+
+function NotificationsCard({ onChange }: { onChange: () => void }) {
+  const [state, setState] = useState<PushState | null>(null);
+  const [devices, setDevices] = useState<{ device: string; created: number; endpoint: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [err, setErr] = useState<unknown>(null);
+  const refresh = async () => {
+    setState(await pushState());
+    api.pushKey().then((k) => setDevices(k.devices)).catch(() => {});
+  };
+  useEffect(() => { refresh(); }, []);
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr(null); setMsg(null);
+    try { await fn(); await refresh(); onChange(); } catch (e) { setErr(e); } finally { setBusy(false); }
+  };
+  const test = () => run(async () => {
+    const r = await api.pushTest();
+    const ok = r.results.filter((x) => x.ok).length;
+    setMsg(r.results.length === 0 ? "No devices are subscribed yet." : `Sent to ${ok} of ${r.results.length} device${r.results.length === 1 ? "" : "s"}.`);
+  });
+
+  return (
+    <Card title={<><IBell size={13} /> NOTIFICATIONS</>} className="notif-card">
+      {state === null ? <Spinner /> : state === "needs-install" ? (
+        <div className="stack">
+          <p className="small">To get alerts on your iPhone, add this app to your Home Screen first:</p>
+          <ol className="steps small"><li>Tap the <b>Share</b> button in Safari</li><li>Choose <b>Add to Home Screen</b></li><li>Open the app from your Home Screen and come back here</li></ol>
+        </div>
+      ) : state === "unsupported" ? (
+        <p className="muted small">This browser can't receive push notifications. Try Safari or Chrome.</p>
+      ) : state === "denied" ? (
+        <p className="muted small">Notifications are blocked for this site. Allow them in your browser or device settings (Settings → Notifications), then reload.</p>
+      ) : (
+        <div className="notif-row">
+          <div className="row-main">
+            <b>{state === "on" ? "On for this device" : "Off on this device"}</b>
+            <span className="muted">{state === "on" ? "Agents can reach you even when the app is closed." : "Turn on to get agent alerts on your lock screen."}</span>
+          </div>
+          {state === "on"
+            ? <button type="button" className="ghost small" disabled={busy} onClick={() => run(disablePush)}>Turn off</button>
+            : <button type="button" className="primary" disabled={busy} onClick={() => run(enablePush)}>{busy ? <Spinner /> : <IBell size={14} />} Turn on</button>}
+        </div>
+      )}
+      {devices.length > 0 && (
+        <>
+          <div className="notif-devices">
+            <span className="label">DEVICES · {devices.length}</span>
+            {devices.map((d) => (
+              <span key={d.endpoint} className="chip sm">{d.device}</span>
+            ))}
+          </div>
+          <button type="button" className="link small" disabled={busy} onClick={test}>Send a test notification</button>
+        </>
+      )}
+      {msg && <p className="small up">{msg}</p>}
+      <ErrorNote error={err} />
+    </Card>
   );
 }

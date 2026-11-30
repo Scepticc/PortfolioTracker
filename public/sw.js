@@ -1,6 +1,6 @@
 // Minimal service worker: makes the app installable and caches only the static shell.
 // API responses are never cached (they're private and must stay fresh).
-const CACHE = "shell-v1";
+const CACHE = "shell-v2";
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/", "/icon.svg", "/manifest.webmanifest"])));
   self.skipWaiting();
@@ -25,4 +25,29 @@ self.addEventListener("fetch", (e) => {
       })),
     );
   }
+});
+
+// ---- Push notifications (agent alerts) ----
+self.addEventListener("push", (e) => {
+  let msg = { title: "Portfolio", body: "", url: "/" };
+  try { msg = { ...msg, ...e.data.json() }; } catch { /* plain or empty payload */ }
+  e.waitUntil(self.registration.showNotification(msg.title, {
+    body: msg.body,
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
+    tag: msg.tag,
+    renotify: !!msg.tag,
+    data: { url: msg.url || "/" },
+  }));
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  const url = new URL(e.notification.data?.url || "/", self.location.origin).href;
+  e.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const w of wins) {
+      if (new URL(w.url).origin === self.location.origin) { await w.focus(); return w.navigate(url); }
+    }
+    return self.clients.openWindow(url);
+  })());
 });

@@ -1,0 +1,3 @@
+# Copy to .dev.vars for local development
+SETUP_TOKEN=change-me-local-setup-token
+MOCK_PRICES=1

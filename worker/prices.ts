@@ -1,0 +1,286 @@
+// Market data: quotes, history, search and FX.
+// Provider: Yahoo Finance public chart/search endpoints (no API key; covers stocks, ETFs on
+// EU/US exchanges, crypto pairs and FX). Responses are cached in KV to stay well within limits.
+// Set MOCK_PRICES=1 to use deterministic synthetic data (local dev / offline).
+import type { Env } from "./env";
+
+export type AssetType = "stock" | "etf" | "crypto";
+export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
+
+export interface Quote {
+  symbol: string;
+  name: string;
+  type: AssetType;
+  currency: string;
+  exchange: string;
+  price: number;
+  prevClose: number;
+  change: number;
+  changePct: number;
+  time: number;
+  spark: number[];
+}
+
+export interface Series {
+  t: number[];
+  c: number[];
+  currency: string;
+}
+
+export interface SearchResult {
+  symbol: string;
+  name: string;
+  type: AssetType;
+  exchange: string;
+}
+
+const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+const YF = "https://query1.finance.yahoo.com";
+
+const RANGE_MAP: Record<Range, { range: string; interval: string; ttl: number }> = {
+  "1D": { range: "1d", interval: "5m", ttl: 120 },
+  "1W": { range: "5d", interval: "30m", ttl: 600 },
+  "1M": { range: "1mo", interval: "1d", ttl: 3600 },
+  "3M": { range: "3mo", interval: "1d", ttl: 3600 },
+  "1Y": { range: "1y", interval: "1d", ttl: 3600 },
+  ALL: { range: "max", interval: "1wk", ttl: 6 * 3600 },
+};
+
+function mapType(t: string | undefined): AssetType {
+  const u = (t || "").toUpperCase();
+  if (u.includes("CRYPTO")) return "crypto";
+  if (u === "ETF" || u === "MUTUALFUND") return "etf";
+  return "stock";
+}
+
+/** Yahoo quotes some LSE listings in pence (GBp). Normalize to major units. */
+function normCurrency(cur: string | undefined): { currency: string; factor: number } {
+  if (!cur) return { currency: "USD", factor: 1 };
+  if (cur === "GBp" || cur === "GBX") return { currency: "GBP", factor: 0.01 };
+  if (cur === "ZAc") return { currency: "ZAR", factor: 0.01 };
+  if (cur === "ILA") return { currency: "ILS", factor: 0.01 };
+  return { currency: cur.toUpperCase(), factor: 1 };
+}
+
+async function cached<T>(env: Env, key: string, ttl: number, fn: () => Promise<T>): Promise<T> {
+  const hit = await env.CACHE.get(key, "json");
+  if (hit) return hit as T;
+  const val = await fn();
+  await env.CACHE.put(key, JSON.stringify(val), { expirationTtl: Math.max(60, ttl) });
+  return val;
+}
+
+async function yfChart(sym: string, params: string) {
+  const res = await fetch(`${YF}/v8/finance/chart/${encodeURIComponent(sym)}?${params}&includePrePost=false`, {
+    headers: { "User-Agent": UA, Accept: "application/json" },
+  });
+  if (!res.ok) throw new Error(`Price provider error ${res.status} for ${sym}`);
+  const body = (await res.json()) as any;
+  const r = body?.chart?.result?.[0];
+  if (!r) throw new Error(`No data for ${sym}`);
+  return r;
+}
+
+// ---------------- Mock provider ----------------
+const MOCK: Record<string, { name: string; type: AssetType; currency: string; exchange: string; base: number; vol: number }> = {
+  "AAPL": { name: "Apple Inc.", type: "stock", currency: "USD", exchange: "NASDAQ", base: 238, vol: 0.015 },
+  "NVDA": { name: "NVIDIA Corporation", type: "stock", currency: "USD", exchange: "NASDAQ", base: 182, vol: 0.03 },
+  "MU": { name: "Micron Technology", type: "stock", currency: "USD", exchange: "NASDAQ", base: 931, vol: 0.03 },
+  "MSFT": { name: "Microsoft Corporation", type: "stock", currency: "USD", exchange: "NASDAQ", base: 512, vol: 0.015 },
+  "GD": { name: "General Dynamics", type: "stock", currency: "USD", exchange: "NYSE", base: 370, vol: 0.012 },
+  "PLTR": { name: "Palantir Technologies", type: "stock", currency: "USD", exchange: "NASDAQ", base: 196, vol: 0.04 },
+  "ASML.AS": { name: "ASML Holding", type: "stock", currency: "EUR", exchange: "Amsterdam", base: 842, vol: 0.02 },
+  "VWCE.DE": { name: "Vanguard FTSE All-World UCITS ETF", type: "etf", currency: "EUR", exchange: "XETRA", base: 142, vol: 0.008 },
+  "IWDA.AS": { name: "iShares Core MSCI World UCITS ETF", type: "etf", currency: "EUR", exchange: "Amsterdam", base: 104, vol: 0.008 },
+  "VOO": { name: "Vanguard S&P 500 ETF", type: "etf", currency: "USD", exchange: "NYSE Arca", base: 590, vol: 0.009 },
+  "BTC-USD": { name: "Bitcoin", type: "crypto", currency: "USD", exchange: "CCC", base: 97412, vol: 0.025 },
+  "ETH-USD": { name: "Ethereum", type: "crypto", currency: "USD", exchange: "CCC", base: 3620, vol: 0.035 },
+  "XMR-USD": { name: "Monero", type: "crypto", currency: "USD", exchange: "CCC", base: 630, vol: 0.04 },
+  "SOL-USD": { name: "Solana", type: "crypto", currency: "USD", exchange: "CCC", base: 241, vol: 0.045 },
+  "EURUSD=X": { name: "EUR/USD", type: "stock", currency: "USD", exchange: "FX", base: 1.085, vol: 0.003 },
+  "GBPUSD=X": { name: "GBP/USD", type: "stock", currency: "USD", exchange: "FX", base: 1.27, vol: 0.003 },
+};
+
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+  };
+}
+function hashStr(s: string) {
+  let h = 2166136261;
+  for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  return h;
+}
+/** Deterministic price for a symbol at time t: smooth multi-frequency walk. */
+function mockPrice(sym: string, t: number) {
+  const m = MOCK[sym];
+  const h = hashStr(sym);
+  const d = t / 86_400_000;
+  const drift = 1 + 0.35 * Math.sin(d / 97 + h) * m.vol * 10;
+  const wave = 1 + m.vol * (Math.sin(d * 1.7 + h) + 0.6 * Math.sin(d * 7.3 + h / 3) + 0.3 * Math.sin(d * 41 + h / 7));
+  return m.base * drift * wave;
+}
+function mockSeries(sym: string, range: Range): Series {
+  const cfg = RANGE_MAP[range];
+  const now = Date.now();
+  const span = { "1D": 1, "1W": 7, "1M": 30, "3M": 91, "1Y": 365, ALL: 365 * 5 }[range] * 86_400_000;
+  const step = { "5m": 300_000, "30m": 1_800_000, "1d": 86_400_000, "1wk": 7 * 86_400_000 }[cfg.interval]!;
+  const t: number[] = [], c: number[] = [];
+  for (let x = now - span; x <= now; x += step) {
+    t.push(x);
+    c.push(mockPrice(sym, x));
+  }
+  t.push(now);
+  c.push(mockPrice(sym, now));
+  return { t, c, currency: MOCK[sym].currency };
+}
+
+// ---------------- Public API ----------------
+export function isMock(env: Env) {
+  return env.MOCK_PRICES === "1" || env.MOCK_PRICES === "true";
+}
+
+export async function getQuote(env: Env, symbol: string): Promise<Quote> {
+  if (isMock(env)) {
+    const m = MOCK[symbol];
+    if (!m) throw new Error(`Unknown symbol ${symbol}`);
+    const now = Date.now();
+    const s = mockSeries(symbol, "1D");
+    const price = mockPrice(symbol, now);
+    const prevClose = mockPrice(symbol, now - 86_400_000);
+    return {
+      symbol, name: m.name, type: m.type, currency: m.currency, exchange: m.exchange,
+      price, prevClose, change: price - prevClose, changePct: ((price - prevClose) / prevClose) * 100,
+      time: now, spark: s.c.filter((_, i) => i % 6 === 0),
+    };
+  }
+  return cached(env, `q:${symbol}`, 60, async () => {
+    const r = await yfChart(symbol, "range=1d&interval=15m");
+    const meta = r.meta;
+    const { currency, factor } = normCurrency(meta.currency);
+    const price = (meta.regularMarketPrice ?? 0) * factor;
+    const prevClose = (meta.chartPreviousClose ?? meta.previousClose ?? meta.regularMarketPrice) * factor;
+    const closes: number[] = (r.indicators?.quote?.[0]?.close ?? []).filter((x: number | null) => x != null).map((x: number) => x * factor);
+    return {
+      symbol,
+      name: meta.longName || meta.shortName || symbol,
+      type: mapType(meta.instrumentType),
+      currency,
+      exchange: meta.fullExchangeName || meta.exchangeName || "",
+      price,
+      prevClose,
+      change: price - prevClose,
+      changePct: prevClose ? ((price - prevClose) / prevClose) * 100 : 0,
+      time: (meta.regularMarketTime ?? Date.now() / 1000) * 1000,
+      spark: closes.length ? closes : [prevClose, price],
+    } satisfies Quote;
+  });
+}
+
+/** Quotes for many symbols; failures are omitted rather than failing the whole request. */
+export async function getQuotes(env: Env, symbols: string[]): Promise<Record<string, Quote>> {
+  const out: Record<string, Quote> = {};
+  await Promise.all(
+    [...new Set(symbols)].map(async (s) => {
+      try {
+        out[s] = await getQuote(env, s);
+      } catch (e) {
+        console.warn("quote failed", s, (e as Error).message);
+      }
+    }),
+  );
+  return out;
+}
+
+export async function getHistory(env: Env, symbol: string, range: Range): Promise<Series> {
+  if (isMock(env)) {
+    if (!MOCK[symbol]) throw new Error(`Unknown symbol ${symbol}`);
+    return mockSeries(symbol, range);
+  }
+  const cfg = RANGE_MAP[range];
+  return cached(env, `h:${symbol}:${range}`, cfg.ttl, async () => {
+    const r = await yfChart(symbol, `range=${cfg.range}&interval=${cfg.interval}`);
+    const { currency, factor } = normCurrency(r.meta.currency);
+    const ts: number[] = r.timestamp ?? [];
+    const cl: (number | null)[] = r.indicators?.quote?.[0]?.close ?? [];
+    const t: number[] = [], c: number[] = [];
+    ts.forEach((x, i) => {
+      if (cl[i] != null) {
+        t.push(x * 1000);
+        c.push((cl[i] as number) * factor);
+      }
+    });
+    return { t, c, currency };
+  });
+}
+
+/** Close price of a symbol on (or just before) a given day. */
+export async function getPriceOn(env: Env, symbol: string, date: number): Promise<number | null> {
+  if (Date.now() - date < 36 * 3600_000) return (await getQuote(env, symbol)).price;
+  if (isMock(env)) return MOCK[symbol] ? mockPrice(symbol, date) : null;
+  const day = Math.floor(date / 86_400_000) * 86_400;
+  return cached(env, `d:${symbol}:${day}`, 30 * 86_400, async () => {
+    const r = await yfChart(symbol, `period1=${day - 6 * 86_400}&period2=${day + 86_400}&interval=1d`);
+    const { factor } = normCurrency(r.meta.currency);
+    const cl: (number | null)[] = r.indicators?.quote?.[0]?.close ?? [];
+    for (let i = cl.length - 1; i >= 0; i--) if (cl[i] != null) return (cl[i] as number) * factor;
+    return null;
+  });
+}
+
+export const fxSymbol = (cur: string) => `${cur}USD=X`;
+
+/** USD and EUR value of one unit of each currency, now. */
+export async function getFx(env: Env, currencies: string[]): Promise<Record<string, { usd: number; eur: number }>> {
+  const need = [...new Set(["EUR", ...currencies])].filter((c) => c !== "USD");
+  const quotes = await getQuotes(env, need.map(fxSymbol));
+  const usdPer = (c: string) => (c === "USD" ? 1 : quotes[fxSymbol(c)]?.price);
+  const eurUsd = usdPer("EUR");
+  if (!eurUsd) throw new Error("FX unavailable");
+  const out: Record<string, { usd: number; eur: number }> = {};
+  for (const c of ["USD", ...need]) {
+    const u = usdPer(c);
+    if (u) out[c] = { usd: u, eur: u / eurUsd };
+  }
+  return out;
+}
+
+/** Historical FX for a transaction date. */
+export async function getFxOn(env: Env, currency: string, date: number) {
+  const eurUsd = await getPriceOn(env, fxSymbol("EUR"), date);
+  const usd = currency === "USD" ? 1 : await getPriceOn(env, fxSymbol(currency), date);
+  if (!eurUsd || !usd) throw new Error(`No FX rate for ${currency}`);
+  return { usd, eur: usd / eurUsd };
+}
+
+export async function search(env: Env, q: string): Promise<SearchResult[]> {
+  if (isMock(env)) {
+    const ql = q.toLowerCase();
+    return Object.entries(MOCK)
+      .filter(([s, m]) => !s.includes("=X") && (s.toLowerCase().includes(ql) || m.name.toLowerCase().includes(ql)))
+      .map(([s, m]) => ({ symbol: s, name: m.name, type: m.type, exchange: m.exchange }));
+  }
+  return cached(env, `s:${q.toLowerCase()}`, 86_400, async () => {
+    const res = await fetch(`${YF}/v1/finance/search?q=${encodeURIComponent(q)}&quotesCount=12&newsCount=0&listsCount=0`, {
+      headers: { "User-Agent": UA, Accept: "application/json" },
+    });
+    if (!res.ok) throw new Error(`Search failed ${res.status}`);
+    const body = (await res.json()) as any;
+    return (body.quotes ?? [])
+      .filter((x: any) => ["EQUITY", "ETF", "CRYPTOCURRENCY", "MUTUALFUND"].includes(x.quoteType))
+      .map((x: any) => ({
+        symbol: x.symbol,
+        name: x.longname || x.shortname || x.symbol,
+        type: mapType(x.quoteType),
+        exchange: x.exchDisp || x.exchange || "",
+      }));
+  });
+}
+
+/** Default "browse" universe for the Markets tab. */
+export const POPULAR = [
+  "BTC-USD", "ETH-USD", "SOL-USD", "XMR-USD",
+  "AAPL", "NVDA", "MSFT", "MU", "GD", "PLTR", "ASML.AS",
+  "VWCE.DE", "IWDA.AS", "VOO",
+];

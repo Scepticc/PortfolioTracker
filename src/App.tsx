@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, setApiHandlers, type Status } from "./api";
+import { Ctx, type TxPrefill } from "./context";
+import type { Cur } from "./format";
+import { IAccount, IAgents, IFlow, IMarkets, IPortfolio } from "./components/Icons";
+import { Lock, ReauthSheet } from "./screens/Lock";
+import { Portfolio } from "./screens/Portfolio";
+import { Markets } from "./screens/Markets";
+import { Flow } from "./screens/Flow";
+import { Agents } from "./screens/Agents";
+import { Account } from "./screens/Account";
+import { AssetDetail } from "./screens/AssetDetail";
+import { TxSheet } from "./screens/TxSheet";
+import { Spinner } from "./components/ui";
+
+const TABS = [
+  { id: "portfolio", label: "Portfolio", Icon: IPortfolio },
+  { id: "markets", label: "Markets", Icon: IMarkets },
+  { id: "flow", label: "Flow", Icon: IFlow },
+  { id: "agents", label: "Agents", Icon: IAgents },
+  { id: "account", label: "Account", Icon: IAccount },
+] as const;
+
+const readRoute = () => (location.hash.replace(/^#\/?/, "") || "portfolio").split("/").map(decodeURIComponent);
+const lsGet = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
+const lsSet = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* ignore */ } };
+
+export default function App() {
+  const [status, setStatus] = useState<Status | null>(null);
+  const [route, setRoute] = useState(readRoute);
+  const [hidden, setHidden] = useState(() => lsGet("hidden") === "1");
+  const [currency, setCur] = useState<Cur>("EUR");
+  const [tx, setTx] = useState<TxPrefill | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
+  const [reauth, setReauth] = useState<((ok: boolean) => void) | null>(null);
+  const [privacy, setPrivacy] = useState(false);
+
+  const refreshStatus = useCallback(async () => {
+    const s = await api.status();
+    setStatus(s);
+    if (s.currency) setCur(s.currency);
+  }, []);
+
+  const lock = useCallback(() => {
+    api.logout().catch(() => {});
+    setStatus((s) => (s ? { ...s, authenticated: false } : s));
+  }, []);
+
+  useEffect(() => {
+    refreshStatus().catch(() => setStatus({ setupDone: true, authenticated: false, passkeys: 0 }));
+    setApiHandlers({
+      onLocked: () => setStatus((s) => (s ? { ...s, authenticated: false } : s)),
+      onReauth: () => new Promise<boolean>((resolve) => setReauth(() => resolve)),
+    });
+    const onHash = () => setRoute(readRoute());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [refreshStatus]);
+
+  // Auto-lock after inactivity, and blur the UI when the app goes to the background (app switcher).
+  const lastActive = useRef(Date.now());
+  useEffect(() => {
+    if (!status?.authenticated) return;
+    const mins = status.autolockMinutes ?? 5;
+    const mark = () => (lastActive.current = Date.now());
+    const check = () => { if (Date.now() - lastActive.current > mins * 60_000) lock(); };
+    const onVis = () => {
+      setPrivacy(document.hidden);
+      if (!document.hidden) check(); else mark();
+    };
+    const evs = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
+    evs.forEach((e) => window.addEventListener(e, mark, { passive: true }));
+    document.addEventListener("visibilitychange", onVis);
+    const id = setInterval(check, 15_000);
+    return () => {
+      evs.forEach((e) => window.removeEventListener(e, mark));
+      document.removeEventListener("visibilitychange", onVis);
+      clearInterval(id);
+    };
+  }, [status?.authenticated, status?.autolockMinutes, lock]);
+
+  if (!status) return <div className="boot"><Spinner /></div>;
+  if (!status.authenticated) return <Lock status={status} onUnlocked={refreshStatus} />;
+
+  const navigate = (p: string) => (location.hash = `/${p}`);
+  const [tab, sub] = route;
+  const activeTab = tab === "asset" ? "markets" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
+
+  const ctx = {
+    status, currency, hidden, navigate, dataVersion, lock, refreshStatus,
+    setCurrency: (c: Cur) => { setCur(c); api.settings({ currency: c }).catch(() => {}); },
+    toggleHidden: () => setHidden((h) => { lsSet("hidden", h ? "0" : "1"); return !h; }),
+    openTx: (p?: TxPrefill) => setTx(p ?? {}),
+    bump: () => setDataVersion((v) => v + 1),
+  };
+
+  return (
+    <Ctx.Provider value={ctx}>
+      <div className={`app ${privacy ? "privacy" : ""}`}>
+        <nav className="sidebar">
+          <div className="brand"><img src="/icon.svg" alt="" width="28" height="28" /> Portfolio</div>
+          {TABS.map(({ id, label, Icon }) => (
+            <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""}><Icon size={19} /> {label}</a>
+          ))}
+          <div className="sidebar-foot">
+            <button className="ghost" onClick={lock}>Lock now</button>
+          </div>
+        </nav>
+        <main className="main">
+          {tab === "asset" && sub ? <AssetDetail symbol={sub} key={sub} /> :
+            activeTab === "markets" ? <Markets /> :
+            activeTab === "flow" ? <Flow initial={sub} /> :
+            activeTab === "agents" ? <Agents /> :
+            activeTab === "account" ? <Account /> : <Portfolio />}
+        </main>
+        <nav className="tabbar">
+          {TABS.map(({ id, label, Icon }) => (
+            <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""}>
+              <span className="tab-icon"><Icon size={20} /></span>
+              {label}
+            </a>
+          ))}
+        </nav>
+        <TxSheet prefill={tx} onClose={() => setTx(null)} />
+        <ReauthSheet
+          open={!!reauth}
+          onDone={(ok) => { reauth?.(ok); setReauth(null); }}
+        />
+        {privacy && <div className="privacy-shield"><img src="/icon.svg" alt="" width="64" height="64" /></div>}
+      </div>
+    </Ctx.Provider>
+  );
+}

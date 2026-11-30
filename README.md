@@ -131,8 +131,18 @@ npm run dev
 
 Then open http://localhost:5173. `MOCK_PRICES=1` in `.dev.vars` uses synthetic prices so you can work offline. Remove it to use live data. The setup token for local development is the one in `.dev.vars`.
 
+## Tests
+
+```bash
+npm test
+```
+
+The suite has 68 tests. Unit tests cover average cost and P/L, the never-sell-more-than-held rule, cash moves, indicators, quant thresholds, TOTP (the official RFC 6238 test vectors), password hashing, and Web Push encryption checked against Node's crypto. API tests run the real Worker against a local D1 and KV: setup, CSRF, rate limiting, code replay, PIN lock, transactions, cash, backup and restore, analytics, quant and health. GitHub Actions runs type-check, tests and build on every push (`.github/workflows/ci.yml`).
+
 ## Notes and limits
 
+- **Data health:** Account → Data health tests every source live and lists recent errors. If live prices fail, the app keeps working with the last known prices and shows a banner.
+- **Free-plan friendly caching:** short-lived data is cached in memory and in Cloudflare's edge cache; KV (1,000 writes a day on the free plan) is only used for long-lived data.
 - **Database upgrades are automatic.** New columns and tables are added by the Worker itself the first time it runs after an update, so you never need to paste SQL into the D1 console.
 
 - Yahoo Finance's public endpoints are unofficial. Responses are cached (quotes for 60 s, history for up to 6 h) to stay well under their limits. If Yahoo ever blocks requests, `worker/prices.ts` is the single place to swap in another provider such as Twelve Data, Finnhub or CoinGecko.

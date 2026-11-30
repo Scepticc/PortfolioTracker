@@ -320,7 +320,7 @@ const cleanBroker = (b: unknown) => {
 };
 
 /** Units can never go below zero at any point in time. */
-function sequenceOk(list: Tx[]) {
+export function sequenceOk(list: Tx[]) {
   let q = 0;
   for (const t of [...list].sort((a, b) => a.date - b.date || a.id - b.id)) {
     q += t.type === "buy" || t.type === "transfer_in" ? t.quantity : -t.quantity;
@@ -330,7 +330,7 @@ function sequenceOk(list: Tx[]) {
 }
 
 /** Cash a trade moves at the broker, in the trade currency (buy spends, sell receives). */
-const cashDelta = (t: Pick<Tx, "type" | "quantity" | "price" | "fee">) =>
+export const cashDelta = (t: Pick<Tx, "type" | "quantity" | "price" | "fee">) =>
   t.type === "buy" ? -(t.quantity * t.price + t.fee) : t.type === "sell" ? t.quantity * t.price - t.fee : 0;
 
 /** Adjust the broker's cash balance in that currency, if one is being tracked. Returns what was applied. */

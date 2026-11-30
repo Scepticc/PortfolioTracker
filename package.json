@@ -10,6 +10,8 @@
     "db:migrate:local": "wrangler d1 migrations apply portfoliotracker --local",
     "db:migrate:remote": "wrangler d1 migrations apply portfoliotracker --remote",
     "typecheck": "tsc -b",
+    "test": "vitest run",
+    "test:watch": "vitest",
     "cf-typegen": "wrangler types"
   },
   "dependencies": {
@@ -28,6 +30,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "typescript": "5.9",
     "vite": "^8.4.0",
+    "vitest": "^5.1.2",
     "wrangler": "^4.169.1"
   }
 }

@@ -3,6 +3,8 @@
 A private tracker for stocks, ETFs and crypto that runs entirely on Cloudflare. It works as an app on iPhone (Face ID) and on a MacBook (Touch ID).
 
 - **Portfolio**: total value in **EUR or USD**. In USD mode, the EUR equivalent is shown in small text. It also shows today's change, unrealized and realized P/L, an equity chart (1D to ALL), allocation, and holdings with sparklines.
+- **Analytics**: value against net invested, time-weighted return against the S&P 500, MSCI World and Bitcoin, a drawdown chart, a monthly returns heatmap, a holdings treemap, risk-vs-return bubbles, a P/L contribution waterfall, a correlation matrix, and stats (CAGR, volatility, Sharpe ratio, max drawdown, beta, best and worst day).
+- **Asset charts**: candlesticks with volume, SMA 20/50, Bollinger bands, RSI 14 and MACD (each can be switched on or off), plus price-alert levels drawn on the chart.
 - **Markets**: search any stock, ETF or crypto, keep a watchlist, and see 24h movers.
 - **Flow**: a live order-book heatmap, net delta, liquidity walls, largest trades and the trade tape for crypto pairs (from Kraken's public API).
 - **Agents**: price alerts such as "Ping me if XMR drops below 600". They're checked every 5 minutes by a cron job, even when the app is closed, and can optionally send to Telegram.

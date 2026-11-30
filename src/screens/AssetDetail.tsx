@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
-import { api, type AssetDetail as D, type Range, type Series } from "../api";
+import { api, type AssetDetail as D, type FetchRange, type Range, type Series } from "../api";
 import { useApp, useMoney } from "../context";
 import { dateShort, dateTime, money, pct, pick, qty, ticker, timeHM, tone } from "../format";
-import { EquityChart } from "../components/Charts";
+import { TradingChart } from "../components/TradingChart";
 import { AssetIcon, Badge, Card, ErrorNote, Segmented, Spinner } from "../components/ui";
 import { IBack, IBell, IDown, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
 import { AlertSheet } from "./Agents";
 
 const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
+// Fetch extra history behind the visible window so SMA 50 / RSI / MACD are complete from the first candle.
+const WARMUP: Record<Range, FetchRange> = { "1D": "1D", "1W": "1W", "1M": "1Y", "3M": "1Y", "1Y": "2Y", ALL: "ALL" };
+const VISIBLE_DAYS: Partial<Record<Range, number>> = { "1M": 31, "3M": 92, "1Y": 366 };
 const TX_LABEL = { buy: "Buy", sell: "Sell", transfer_in: "Transfer in", transfer_out: "Transfer out" };
 
 export function AssetDetail({ symbol }: { symbol: string }) {
@@ -20,7 +23,10 @@ export function AssetDetail({ symbol }: { symbol: string }) {
   const [alertOpen, setAlertOpen] = useState(false);
 
   useEffect(() => { api.asset(symbol).then(setD).catch(setErr); }, [symbol, dataVersion]);
-  useEffect(() => { setHist(null); api.assetHistory(symbol, range).then(setHist).catch(() => setHist({ t: [], c: [], currency: "" })); }, [symbol, range]);
+  useEffect(() => {
+    setHist(null);
+    api.assetHistory(symbol, WARMUP[range]).then(setHist).catch(() => setHist({ t: [], c: [], currency: "" }));
+  }, [symbol, range]);
 
   if (err && !d) return <div className="page"><button className="back" onClick={() => history.back()}><IBack /> Back</button><ErrorNote error={err} /></div>;
   if (!d) return <div className="page center"><Spinner /></div>;
@@ -66,11 +72,12 @@ export function AssetDetail({ symbol }: { symbol: string }) {
 
           <Card className="chart-card" title={<>PRICE · {range} · {q.currency}</>} action={<Segmented size="sm" value={range} onChange={setRange} options={RANGES.map((r) => ({ value: r, label: r }))} />}>
             {!hist ? <div className="chart-empty"><Spinner /></div> : (
-              <EquityChart
-                points={hist.t.map((t, i) => ({ t, v: hist.c[i] }))}
-                format={(v) => money(v, q.currency)}
-                labelFormat={range === "1D" ? timeHM : dateShort}
-                refLines={d.alerts
+              <TradingChart
+                key={range}
+                s={hist}
+                from={VISIBLE_DAYS[range] ? Date.now() - VISIBLE_DAYS[range]! * 86_400_000 : undefined}
+                xFmt={range === "1D" ? timeHM : range === "ALL" ? (t) => new Date(t).toLocaleDateString("en-US", { month: "short", year: "2-digit" }) : dateShort}
+                guides={d.alerts
                   .filter((a) => a.status !== "paused" && (a.condition === "above" || a.condition === "below"))
                   .map((a) => ({ v: a.threshold, label: `alert ${money(a.threshold, q.currency)}` }))}
               />

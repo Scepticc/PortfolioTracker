@@ -8,6 +8,7 @@ import { AssetSearch } from "../components/AssetSearch";
 import { IDown, IEye, IEyeOff, IPlus, ITransfer, IUp } from "../components/Icons";
 import { useAlerts, useDesktop, useWatchlist } from "../hooks";
 import { displayPrice } from "./Markets";
+import { ViewSwitch } from "./Analytics";
 
 const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
 const TYPE_LABEL = { crypto: "Crypto", stock: "Stocks", etf: "ETFs" } as const;
@@ -82,6 +83,7 @@ export function Portfolio() {
           {desktop && <span className="muted small">Prices updated {updated}</span>}
         </div>
         <div className="head-actions">
+          {desktop && <ViewSwitch value="overview" />}
           {desktop && <div className="head-search"><AssetSearch onPick={(r) => navigate(`asset/${encodeURIComponent(r.symbol)}`)} /></div>}
           <Segmented className="cur-seg" value={currency} onChange={setCurrency}
             options={[{ value: "EUR", label: desktop ? "€ EUR" : "€" }, { value: "USD", label: desktop ? "$ USD" : "$" }]} />
@@ -91,6 +93,8 @@ export function Portfolio() {
             : <button className="icon-btn solid" onClick={() => openTx()} aria-label="Add transaction"><IPlus /></button>}
         </div>
       </header>
+
+      {!desktop && <ViewSwitch value="overview" />}
 
       <section className="summary" aria-label="Summary">
         <div className="sum-total">

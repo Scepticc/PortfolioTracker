@@ -5,7 +5,7 @@
 import type { Env } from "./env";
 
 export type AssetType = "stock" | "etf" | "crypto";
-export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
+export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "2Y" | "ALL";
 
 export interface Quote {
   symbol: string;
@@ -24,6 +24,11 @@ export interface Quote {
 export interface Series {
   t: number[];
   c: number[];
+  /** OHLC + volume, when the provider has them (same length as `c`). */
+  o?: number[];
+  h?: number[];
+  l?: number[];
+  v?: number[];
   currency: string;
 }
 
@@ -43,6 +48,7 @@ const RANGE_MAP: Record<Range, { range: string; interval: string; ttl: number }>
   "1M": { range: "1mo", interval: "1d", ttl: 3600 },
   "3M": { range: "3mo", interval: "1d", ttl: 3600 },
   "1Y": { range: "1y", interval: "1d", ttl: 3600 },
+  "2Y": { range: "2y", interval: "1d", ttl: 3600 },
   ALL: { range: "max", interval: "1wk", ttl: 6 * 3600 },
 };
 
@@ -97,6 +103,8 @@ const MOCK: Record<string, { name: string; type: AssetType; currency: string; ex
   "ETH-USD": { name: "Ethereum", type: "crypto", currency: "USD", exchange: "CCC", base: 3620, vol: 0.035 },
   "XMR-USD": { name: "Monero", type: "crypto", currency: "USD", exchange: "CCC", base: 630, vol: 0.04 },
   "SOL-USD": { name: "Solana", type: "crypto", currency: "USD", exchange: "CCC", base: 241, vol: 0.045 },
+  "^GSPC": { name: "S&P 500", type: "stock", currency: "USD", exchange: "Index", base: 6050, vol: 0.01 },
+  "URTH": { name: "iShares MSCI World ETF", type: "etf", currency: "USD", exchange: "NYSE Arca", base: 168, vol: 0.009 },
   "EURUSD=X": { name: "EUR/USD", type: "stock", currency: "USD", exchange: "FX", base: 1.085, vol: 0.003 },
   "GBPUSD=X": { name: "GBP/USD", type: "stock", currency: "USD", exchange: "FX", base: 1.27, vol: 0.003 },
 };
@@ -124,16 +132,24 @@ function mockPrice(sym: string, t: number) {
 function mockSeries(sym: string, range: Range): Series {
   const cfg = RANGE_MAP[range];
   const now = Date.now();
-  const span = { "1D": 1, "1W": 7, "1M": 30, "3M": 91, "1Y": 365, ALL: 365 * 5 }[range] * 86_400_000;
+  const span = { "1D": 1, "1W": 7, "1M": 30, "3M": 91, "1Y": 365, "2Y": 730, ALL: 365 * 5 }[range] * 86_400_000;
   const step = { "5m": 300_000, "30m": 1_800_000, "1d": 86_400_000, "1wk": 7 * 86_400_000 }[cfg.interval]!;
-  const t: number[] = [], c: number[] = [];
-  for (let x = now - span; x <= now; x += step) {
-    t.push(x);
-    c.push(mockPrice(sym, x));
-  }
-  t.push(now);
-  c.push(mockPrice(sym, now));
-  return { t, c, currency: MOCK[sym].currency };
+  const ts: number[] = [];
+  for (let x = now - span; x < now; x += step) ts.push(x);
+  ts.push(now);
+  const rnd = seeded(hashStr(sym + range));
+  const vol = MOCK[sym].vol;
+  const t: number[] = [], o: number[] = [], h: number[] = [], l: number[] = [], c: number[] = [], v: number[] = [];
+  ts.forEach((x, i) => {
+    const close = mockPrice(sym, x);
+    const open = i ? c[i - 1] : mockPrice(sym, x - step);
+    const wick = close * vol * 0.6 * rnd();
+    t.push(x); o.push(open); c.push(close);
+    h.push(Math.max(open, close) + wick);
+    l.push(Math.min(open, close) - close * vol * 0.6 * rnd());
+    v.push(Math.round(1e6 * (0.4 + rnd()) * (1 + (Math.abs(close - open) / open) * 40)));
+  });
+  return { t, o, h, l, c, v, currency: MOCK[sym].currency };
 }
 
 // ---------------- Public API ----------------
@@ -199,19 +215,24 @@ export async function getHistory(env: Env, symbol: string, range: Range): Promis
     return mockSeries(symbol, range);
   }
   const cfg = RANGE_MAP[range];
-  return cached(env, `h:${symbol}:${range}`, cfg.ttl, async () => {
+  return cached(env, `h2:${symbol}:${range}`, cfg.ttl, async () => {
     const r = await yfChart(symbol, `range=${cfg.range}&interval=${cfg.interval}`);
     const { currency, factor } = normCurrency(r.meta.currency);
     const ts: number[] = r.timestamp ?? [];
-    const cl: (number | null)[] = r.indicators?.quote?.[0]?.close ?? [];
-    const t: number[] = [], c: number[] = [];
+    const q = r.indicators?.quote?.[0] ?? {};
+    const cl: (number | null)[] = q.close ?? [];
+    const t: number[] = [], o: number[] = [], h: number[] = [], l: number[] = [], c: number[] = [], v: number[] = [];
     ts.forEach((x, i) => {
-      if (cl[i] != null) {
-        t.push(x * 1000);
-        c.push((cl[i] as number) * factor);
-      }
+      const close = cl[i];
+      if (close == null) return;
+      t.push(x * 1000);
+      c.push(close * factor);
+      o.push((q.open?.[i] ?? close) * factor);
+      h.push((q.high?.[i] ?? close) * factor);
+      l.push((q.low?.[i] ?? close) * factor);
+      v.push(q.volume?.[i] ?? 0);
     });
-    return { t, c, currency };
+    return { t, o, h, l, c, v, currency };
   });
 }
 

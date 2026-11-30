@@ -2,6 +2,8 @@
 export type Money = { usd: number; eur: number };
 export type AssetType = "stock" | "etf" | "crypto";
 export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
+/** Internal-only longer window used as indicator warm-up. */
+export type FetchRange = Range | "2Y";
 export type TxType = "buy" | "sell" | "transfer_in" | "transfer_out";
 
 export interface Quote {
@@ -19,7 +21,22 @@ export interface Portfolio {
   updatedAt: number;
 }
 export interface HistoryPoint { t: number; usd: number; eur: number }
-export interface Series { t: number[]; c: number[]; currency: string }
+export interface Series { t: number[]; c: number[]; o?: number[]; h?: number[]; l?: number[]; v?: number[]; currency: string }
+type Dual<T> = { usd: T; eur: T };
+export interface RiskStats {
+  totalReturn: number | null; cagr: number | null; volatility: number | null; sharpe: number | null;
+  maxDrawdown: number | null; best: { r: number | null; t: number }; worst: { r: number | null; t: number };
+  beta: number | null; years: number | null;
+}
+export type Analytics = { empty: true } | {
+  empty: false; range: Range; t: number[];
+  value: Dual<number[]>; invested: Dual<number[]>; twr: Dual<number[]>; drawdown: Dual<number[]>;
+  benchmarks: ({ symbol: string; name: string } & Dual<(number | null)[]>)[];
+  monthly: ({ y: number; m: number } & Dual<number | null>)[];
+  assets: { symbol: string; name: string; type: AssetType; held: boolean; weight: number | null; contrib: Dual<number | null>; ret: Dual<number | null>; vol: number | null }[];
+  corr: { symbols: string[]; matrix: (number | null)[][] };
+  stats: Dual<RiskStats>;
+};
 export interface Tx {
   id: number; symbol: string; type: TxType; quantity: number; price: number; fee: number; currency: string;
   rate_usd: number; rate_eur: number; date: number; note: string | null; name?: string;
@@ -79,7 +96,7 @@ export const api = {
   markets: () => req<{ watchlist: string[]; held: string[]; quotes: Quote[]; fx: Record<string, Money> | null }>("/markets"),
   search: (q: string) => req<{ symbol: string; name: string; type: AssetType; exchange: string }[]>(`/search?q=${encodeURIComponent(q)}`),
   asset: (s: string) => req<AssetDetail>(`/assets/${encodeURIComponent(s)}`),
-  assetHistory: (s: string, r: Range) => req<Series>(`/assets/${encodeURIComponent(s)}/history?range=${r}`),
+  assetHistory: (s: string, r: FetchRange) => req<Series>(`/assets/${encodeURIComponent(s)}/history?range=${r}`),
   watch: (symbol: string) => req("/watchlist", { method: "POST", json: { symbol } }),
   unwatch: (symbol: string) => req(`/watchlist/${encodeURIComponent(symbol)}`, { method: "DELETE" }),
   transactions: () => req<Tx[]>("/transactions"),
@@ -91,6 +108,7 @@ export const api = {
     req("/alerts", { method: "POST", json: a }),
   setAlert: (id: number, status: "watching" | "paused") => req(`/alerts/${id}`, { method: "PATCH", json: { status } }),
   deleteAlert: (id: number) => req(`/alerts/${id}`, { method: "DELETE" }),
+  analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),
   passkeys: () => req<{ id: string; name: string; created_at: number; last_used_at: number | null }[]>("/auth/me/passkeys"),

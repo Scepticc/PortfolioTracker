@@ -11,11 +11,11 @@ export interface Tx {
   quantity: number; price: number; fee: number; currency: string;
   rate_usd: number; rate_eur: number; date: number; note: string | null;
 }
-interface AssetRow { symbol: string; name: string; type: AssetType; currency: string; exchange: string | null }
+export interface AssetRow { symbol: string; name: string; type: AssetType; currency: string; exchange: string | null }
 type Money = { usd: number; eur: number };
 
 const SYMBOL_RE = /^[A-Za-z0-9.\-=^]{1,24}$/;
-const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "ALL"];
+const RANGES: Range[] = ["1D", "1W", "1M", "3M", "1Y", "2Y", "ALL"];
 const m = (usd = 0, eur = 0): Money => ({ usd, eur });
 
 export async function ensureAsset(env: Env, symbol: string): Promise<AssetRow> {
@@ -56,7 +56,7 @@ export function position(txs: Tx[]) {
   return { qty, cost, realized, invested };
 }
 
-async function loadAll(env: Env) {
+export async function loadAll(env: Env) {
   const [assets, txs] = await Promise.all([
     env.DB.prepare("SELECT * FROM assets").all<AssetRow>(),
     env.DB.prepare("SELECT * FROM transactions ORDER BY date, id").all<Tx>(),

@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["worker", "src/indicators.ts"]
+  "include": ["worker", "src/indicators.ts", "src/quant/core.ts"]
 }

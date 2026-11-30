@@ -73,7 +73,7 @@ export function AlertSheet({ open, onClose, symbol, price }: { open: boolean; on
   );
 }
 
-export function Agents() {
+export function Agents({ embedded }: { embedded?: boolean } = {}) {
   const { navigate } = useApp();
   const [data, setData] = useState<{ telegram: boolean; pushDevices: number; alerts: Alert[] } | null>(null);
   const [err, setErr] = useState<unknown>(null);
@@ -81,10 +81,10 @@ export function Agents() {
   useEffect(() => { load(); const id = setInterval(load, 60_000); return () => clearInterval(id); }, []);
 
   return (
-    <div className="page agents">
-      <header className="page-head"><h1>Agents</h1></header>
-      <QuantDesk />
-      <div className="section-head agents-sub"><span className="label">PRICE ALERTS & NOTIFICATIONS</span></div>
+    <div className={embedded ? "agents stack" : "page agents"}>
+      {!embedded && <header className="page-head"><h1>Agents</h1></header>}
+      {!embedded && <QuantDesk />}
+      {!embedded && <div className="section-head agents-sub"><span className="label">PRICE ALERTS & NOTIFICATIONS</span></div>}
       <div className="two-col">
         <div>
           <NotificationsCard onChange={load} />

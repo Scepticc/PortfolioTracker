@@ -10,7 +10,7 @@ import { Plan } from "./screens/Plan";
 import { Markets } from "./screens/Markets";
 import { Flow } from "./screens/Flow";
 import { News } from "./screens/News";
-import { Agents } from "./screens/Agents";
+import { QuantLab, QUANT_SECTIONS, type QuantSection } from "./screens/quant/Lab";
 import { Account } from "./screens/Account";
 import { AssetDetail } from "./screens/AssetDetail";
 import { TxSheet } from "./screens/TxSheet";
@@ -23,7 +23,7 @@ const TABS = [
   { id: "portfolio", label: "Portfolio", Icon: IPortfolio },
   { id: "markets", label: "Markets", Icon: IMarkets },
   { id: "news", label: "News", Icon: INews },
-  { id: "agents", label: "Agents", Icon: IAgents },
+  { id: "quant", label: "Quant", Icon: IAgents },
   { id: "account", label: "Account", Icon: IAccount },
 ] as const;
 
@@ -94,7 +94,8 @@ export default function App() {
 
   const navigate = (p: string) => (location.hash = `/${p}`);
   const [tab, sub] = route;
-  const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" ? "portfolio" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
+  const quantSection: QuantSection = tab === "agents" ? "agents" : (QUANT_SECTIONS.find((q) => q.id === sub)?.id ?? "desk");
+  const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 
   const ctx = {
     status, currency, hidden, navigate, dataVersion, lock, refreshStatus,
@@ -112,7 +113,7 @@ export default function App() {
           {TABS.map(({ id, label, Icon }) => (
             <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""} aria-current={activeTab === id ? "page" : undefined}>
               <Icon size={19} /> {label}
-              {id === "agents" && <AgentsBadge />}
+              {id === "quant" && <AgentsBadge />}
             </a>
           )).flatMap((el, i) => (i === 0 ? [el, (
             <a key="analytics" href="#/analytics" className={`sub ${tab === "analytics" ? "on" : ""}`} aria-current={tab === "analytics" ? "page" : undefined}>
@@ -122,7 +123,11 @@ export default function App() {
             <a key="plan" href="#/plan" className={`sub ${tab === "plan" ? "on" : ""}`} aria-current={tab === "plan" ? "page" : undefined}>
               <ITarget size={17} /> Plan
             </a>
-          )] : [el]))}
+          )] : TABS[i].id === "quant" && activeTab === "quant" ? [el, ...QUANT_SECTIONS.map((q) => (
+            <a key={`q-${q.id}`} href={`#/quant/${q.id}`} className={`sub ${quantSection === q.id ? "on" : ""}`} aria-current={quantSection === q.id ? "page" : undefined}>
+              {q.label}
+            </a>
+          ))] : [el]))}
           <div className="sidebar-foot">
             <div className="sec-chip">
               <IShield size={15} />
@@ -136,7 +141,7 @@ export default function App() {
             activeTab === "markets" ? <Markets /> :
             tab === "flow" ? <Flow initial={sub} /> :
             activeTab === "news" ? <News /> :
-            activeTab === "agents" ? <Agents /> :
+            activeTab === "quant" ? <QuantLab section={quantSection} /> :
             activeTab === "account" ? <Account /> :
             tab === "analytics" ? <Analytics /> :
             tab === "plan" ? <Plan /> : <Portfolio />}

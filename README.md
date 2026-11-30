@@ -34,8 +34,9 @@ You enter transactions by hand (buy, sell, transfer in, transfer out). **Prices 
 6. **Rate limiting.** 5 failed logins per IP, or 20 in total, within 15 minutes triggers a lockout. Every attempt is written to the security log.
 7. **CSRF.** Every write must come from the same origin and use a JSON body.
 8. **Headers.** A strict CSP with no inline scripts and no third-party origins, plus HSTS (preload), `frame-ancestors 'none'`, COOP/CORP, a Permissions-Policy and `noindex`.
-9. **Client side.** The app auto-locks after inactivity (1, 5, 15 or 30 min). The screen is blurred in the app switcher, and a hide-balances mode is available.
-10. **Cloudflare Access (optional but recommended).** Only your email can reach the site at all. If you set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, the Worker also verifies the Access JWT itself.
+9. **App lock with PIN or Face ID.** The full sign-in lasts a week. In between, the app locks when you close it or after inactivity (your choice), and the server then refuses every data request until you unlock with Face ID or a 4–8 digit PIN. The PIN is hashed, only works on a device already signed in that week, and five wrong attempts sign the device out.
+10. **Client side.** The app auto-locks after inactivity (1, 5, 15 or 30 min). The screen is blurred in the app switcher, and a hide-balances mode is available.
+11. **Cloudflare Access (optional but recommended).** Only your email can reach the site at all. If you set `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, the Worker also verifies the Access JWT itself.
 
 ## Deploy (one time, about 15 minutes)
 

@@ -45,3 +45,4 @@ export const IPlay = mk(<path d="M7 4.5v15l12-7.5-12-7.5Z" />);
 export const ISend = mk(<path d="M12 19V5m0 0-6 6m6-6 6 6" />);
 export const IChart = mk(<><path d="M3 20h18" /><path d="M5 16l4-5 3 3 5-7 2 2" /><circle cx="9" cy="11" r="1" /><circle cx="17" cy="7" r="1" /></>);
 export const ITarget = mk(<><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><circle cx="12" cy="12" r="1" /></>);
+export const IGrid = mk(<><circle cx="6" cy="6" r="1.3" /><circle cx="12" cy="6" r="1.3" /><circle cx="18" cy="6" r="1.3" /><circle cx="6" cy="12" r="1.3" /><circle cx="12" cy="12" r="1.3" /><circle cx="18" cy="12" r="1.3" /><circle cx="6" cy="18" r="1.3" /><circle cx="12" cy="18" r="1.3" /><circle cx="18" cy="18" r="1.3" /></>);

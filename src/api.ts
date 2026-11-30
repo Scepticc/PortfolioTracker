@@ -54,7 +54,7 @@ export interface AssetDetail {
   position: { qty: number; cost: Money; realized: Money; invested: Money; value: Money; pnl: Money };
 }
 export interface Status {
-  setupDone: boolean; authenticated: boolean; name?: string; passkeys: number;
+  setupDone: boolean; authenticated: boolean; locked?: boolean; pin?: boolean; pinLength?: number; name?: string; passkeys: number;
   currency?: "EUR" | "USD"; autolockMinutes?: number; memberSince?: number;
 }
 export interface FlowData {
@@ -131,4 +131,8 @@ export const api = {
   audit: () => req<{ at: number; event: string; ip: string; user_agent: string; detail: string | null }[]>("/auth/me/audit"),
   changePassword: (current: string, next: string) => req("/auth/me/password", { method: "POST", json: { current, next } }),
   logout: () => req("/auth/logout", { method: "POST", json: {} }),
+  lockSession: () => req("/auth/lock", { method: "POST", json: {} }),
+  unlockPin: (pin: string) => req("/auth/unlock/pin", { method: "POST", json: { pin } }),
+  setPin: (pin: string) => req("/auth/me/pin", { method: "PUT", json: { pin } }),
+  removePin: () => req("/auth/me/pin", { method: "DELETE" }),
 };

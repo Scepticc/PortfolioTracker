@@ -1,6 +1,7 @@
 import { useMemo, useState, type FormEvent } from "react";
 import qrcode from "qrcode-generator";
-import { req, type Status } from "../api";
+import { api, ApiError, req, type Status } from "../api";
+import { PinPad } from "../components/PinPad";
 import { biometricLabel, defaultPasskeyName, loginWithPasskey, loginWithPassword, passkeysSupported, registerPasskey } from "../auth";
 import { ErrorNote, Sheet, Spinner } from "../components/ui";
 import { IFaceId, IFingerprint, IKey, ILock, IShield } from "../components/Icons";
@@ -36,7 +37,7 @@ export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: () =>
     <div className="lock">
       <div className={`lock-inner ${status.setupDone ? "is-login" : ""}`}>
         <div className="lock-logo"><img src="/icon.svg" alt="" width="64" height="64" /></div>
-        {status.setupDone ? <Login status={status} onUnlocked={onUnlocked} /> : <Setup onDone={onUnlocked} />}
+        {status.setupDone ? <Login key={`${status.locked}-${status.pin}`} status={status} onUnlocked={onUnlocked} /> : <Setup onDone={onUnlocked} />}
       </div>
     </div>
   );
@@ -44,7 +45,11 @@ export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: () =>
 
 function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promise<void> }) {
   const canPasskey = status.passkeys > 0 && passkeysSupported();
-  const [mode, setMode] = useState<"passkey" | "password">(canPasskey ? "passkey" : "password");
+  // A locked device (signed in this week) can be opened with the PIN; otherwise a full sign-in is needed.
+  const pinOk = !!(status.locked && status.pin);
+  const [mode, setMode] = useState<"pin" | "passkey" | "password">(pinOk ? "pin" : canPasskey ? "passkey" : "password");
+  const [pinErr, setPinErr] = useState<string | null>(null);
+  const [shake, setShake] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<unknown>(null);
   const [password, setPassword] = useState("");
@@ -55,6 +60,40 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
     try { await fn(); await onUnlocked(); } catch (e) { setErr(niceError(e)); } finally { setBusy(false); }
   };
 
+  const submitPin = async (pin: string) => {
+    setBusy(true); setPinErr(null);
+    try {
+      await api.unlockPin(pin);
+      await onUnlocked();
+    } catch (e) {
+      setPinErr(e instanceof Error ? e.message : "Wrong PIN");
+      setShake((n) => n + 1);
+      if (e instanceof ApiError && e.status === 401 && /Too many|Signed out/.test(e.message)) await onUnlocked();
+    } finally { setBusy(false); }
+  };
+
+  if (mode === "pin") {
+    return (
+      <>
+        <div className="lock-copy">
+          <h1>Enter your PIN</h1>
+          <p className="muted">or use {biometricLabel()}</p>
+        </div>
+        <div className="lock-actions pin-mode">
+          <PinPad
+            length={status.pinLength}
+            onSubmit={submitPin}
+            busy={busy}
+            error={pinErr ?? (err instanceof Error ? err.message : null)}
+            shake={shake}
+            extraKey={canPasskey ? { label: `Unlock with ${biometricLabel()}`, icon: <BioIcon size={26} />, onClick: () => run(loginWithPasskey) } : undefined}
+          />
+          <button type="button" className="link" onClick={() => setMode("password")}>Use password + code</button>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
       <div className="lock-copy">
@@ -62,6 +101,7 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: () => Promi
         <p className="muted">Your balances stay hidden until you unlock.</p>
       </div>
       <div className="lock-actions">
+        {pinOk && <button className="secondary big" onClick={() => setMode("pin")}>Use PIN</button>}
         {mode === "passkey" ? (
           <>
             <button className="primary big xl" disabled={busy} onClick={() => run(loginWithPasskey)}>

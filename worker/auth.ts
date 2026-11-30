@@ -86,7 +86,23 @@ async function createSession(c: C, method: string) {
   await audit(c.env, "login", c, { method });
 }
 
-async function loadSession(c: C): Promise<Session | null> {
+/** Idle time before the app locks. 0 = never (only the 7-day sign-in), -1 = when the app is closed. */
+function idleLimitMs(minutes: number) {
+  if (minutes > 0) return minutes * 60_000;
+  if (minutes === -1) return 5 * 60_000; // server-side backstop; the client locks on close
+  return Infinity;
+}
+
+type SessionState =
+  | { state: "ok"; session: Session }
+  | { state: "locked"; idHash: string }
+  | null;
+
+/**
+ * A session lives 7 days. Within that week it can be "locked" (idle too long, or locked by hand):
+ * the cookie then only allows unlocking with Face ID / passkey or the PIN, nothing else.
+ */
+async function loadSessionState(c: C): Promise<SessionState> {
   const token = getCookie(c, SESSION_COOKIE);
   if (!token) return null;
   const idHash = await sha256(token);
@@ -95,27 +111,42 @@ async function loadSession(c: C): Promise<Session | null> {
   ).bind(idHash).first<{ created_at: number; last_seen_at: number; auth_at: number; expires_at: number; method: string; autolock_minutes: number }>();
   if (!row) return null;
   const now = Date.now();
-  // autolock_minutes = 0 means "1 week": no idle timeout, only the 7-day session lifetime.
-  const idleExpired = row.autolock_minutes > 0 && now - row.last_seen_at > row.autolock_minutes * 60_000;
-  if (row.expires_at < now || idleExpired) {
+  if (row.expires_at < now) {
     await c.env.DB.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
     return null;
+  }
+  // last_seen_at = 0 marks a session locked by hand ("Lock now" or closing the app).
+  if (row.last_seen_at === 0 || now - row.last_seen_at > idleLimitMs(row.autolock_minutes)) {
+    if (row.last_seen_at !== 0) await c.env.DB.prepare("UPDATE sessions SET last_seen_at = 0 WHERE id_hash = ?").bind(idHash).run();
+    return { state: "locked", idHash };
   }
   if (now - row.last_seen_at > 30_000) {
     await c.env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(now, idHash).run();
   }
-  return { idHash, createdAt: row.created_at, lastSeenAt: now, authAt: row.auth_at, method: row.method };
+  return { state: "ok", session: { idHash, createdAt: row.created_at, lastSeenAt: now, authAt: row.auth_at, method: row.method } };
 }
 
 export const requireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const s = await loadSession(c);
-  if (!s) {
-    deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });
+  const st = await loadSessionState(c);
+  if (!st || st.state !== "ok") {
+    if (!st) deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });
     return c.json({ error: "locked" }, 401);
   }
-  c.set("session", s);
+  c.set("session", st.session);
   await next();
 };
+
+// ---------- app PIN (stored hashed in KV) ----------
+type PinRecord = { hash: string; salt: string; iter: number; len: number };
+const PIN_KEY = "auth:pin";
+const MAX_PIN_TRIES = 5;
+const getPin = (env: Env) => env.CACHE.get<PinRecord>(PIN_KEY, "json");
+
+function weakPin(pin: string) {
+  if (/^(\d)\1+$/.test(pin)) return true; // 0000, 111111
+  const asc = "01234567890123456789", desc = "98765432109876543210";
+  return asc.includes(pin) || desc.includes(pin); // 1234, 654321
+}
 
 function needsStepUp(c: C) {
   return Date.now() - c.get("session").authAt > STEP_UP_WINDOW;
@@ -142,17 +173,60 @@ export const auth = new Hono<AppEnv>();
 
 auth.get("/status", async (c) => {
   const user = await getUser(c.env);
-  const s = user ? await loadSession(c) : null;
+  const st = user ? await loadSessionState(c) : null;
+  const ok = st?.state === "ok";
   const pk = user ? await c.env.DB.prepare("SELECT COUNT(*) AS n FROM passkeys").first<{ n: number }>() : null;
+  const pinRec = user ? await getPin(c.env) : null;
   return c.json({
     setupDone: !!user,
-    authenticated: !!s,
-    name: s ? user!.name : undefined,
+    authenticated: ok,
+    locked: st?.state === "locked",
+    pin: !!pinRec,
+    pinLength: pinRec?.len,
+    name: ok ? user!.name : undefined,
     passkeys: pk?.n ?? 0,
-    currency: s ? user!.currency : undefined,
-    autolockMinutes: s ? user!.autolock_minutes : undefined,
-    memberSince: s ? user!.created_at : undefined,
+    currency: ok ? user!.currency : undefined,
+    autolockMinutes: ok ? user!.autolock_minutes : undefined,
+    memberSince: ok ? user!.created_at : undefined,
   });
+});
+
+/** Lock this device without signing out: data stays inaccessible until Face ID or the PIN. */
+auth.post("/lock", async (c) => {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) await c.env.DB.prepare("UPDATE sessions SET last_seen_at = 0 WHERE id_hash = ?").bind(await sha256(token)).run();
+  return c.json({ ok: true });
+});
+
+/** Unlock a locked (but still valid) session on this device with the app PIN. */
+auth.post("/unlock/pin", async (c) => {
+  const limited = await checkRateLimit(c);
+  if (limited) return limited;
+  const st = await loadSessionState(c);
+  if (!st) return c.json({ error: "Signed out. Use Face ID or your password." }, 401);
+  const idHash = st.state === "ok" ? st.session.idHash : st.idHash;
+  const rec = await getPin(c.env);
+  if (!rec) return c.json({ error: "No PIN set" }, 400);
+  const { pin } = await c.req.json<{ pin: string }>();
+  const ok = /^\d{4,8}$/.test(pin ?? "") && (await verifyPassword(pin, rec.hash, rec.salt, rec.iter));
+  const failKey = `pinfail:${idHash}`;
+  if (!ok) {
+    const tries = Number((await c.env.CACHE.get(failKey)) ?? 0) + 1;
+    await recordFailure(c, "pin_failed", { tries });
+    if (tries >= MAX_PIN_TRIES) {
+      await c.env.DB.prepare("DELETE FROM sessions WHERE id_hash = ?").bind(idHash).run();
+      await c.env.CACHE.delete(failKey);
+      deleteCookie(c, SESSION_COOKIE, { path: "/", secure: true });
+      await audit(c.env, "pin_lockout", c);
+      return c.json({ error: "Too many wrong PINs. Sign in with Face ID or your password.", signedOut: true }, 401);
+    }
+    await c.env.CACHE.put(failKey, String(tries), { expirationTtl: 3600 });
+    return c.json({ error: `Wrong PIN. ${MAX_PIN_TRIES - tries} ${MAX_PIN_TRIES - tries === 1 ? "try" : "tries"} left.` }, 401);
+  }
+  await c.env.CACHE.delete(failKey);
+  await c.env.DB.prepare("UPDATE sessions SET last_seen_at = ? WHERE id_hash = ?").bind(Date.now(), idHash).run();
+  await audit(c.env, "unlock_pin", c);
+  return c.json({ ok: true });
 });
 
 // ---------- first-run setup ----------
@@ -286,8 +360,8 @@ auth.post("/logout", async (c) => {
 auth.patch("/me/settings", async (c) => {
   const { currency, autolockMinutes, name } = await c.req.json<{ currency?: string; autolockMinutes?: number; name?: string }>();
   if (currency && !["EUR", "USD"].includes(currency)) return c.json({ error: "Bad currency" }, 400);
-  if (autolockMinutes !== undefined && (!Number.isInteger(autolockMinutes) || autolockMinutes < 0 || autolockMinutes > 60)) {
-    return c.json({ error: "Auto-lock must be 0 (weekly) or 1–60 minutes" }, 400);
+  if (autolockMinutes !== undefined && (!Number.isInteger(autolockMinutes) || autolockMinutes < -1 || autolockMinutes > 60)) {
+    return c.json({ error: "Auto-lock must be -1 (on close), 0 (never) or 1–60 minutes" }, 400);
   }
   if (name !== undefined && (!name.trim() || name.length > 60)) return c.json({ error: "Bad name" }, 400);
   await c.env.DB.prepare(
@@ -311,6 +385,25 @@ auth.post("/me/password", async (c) => {
     c.env.DB.prepare("DELETE FROM sessions WHERE id_hash != ?").bind(c.get("session").idHash), // sign out everywhere else
   ]);
   await audit(c.env, "password_changed", c);
+  return c.json({ ok: true });
+});
+
+// App PIN
+auth.put("/me/pin", async (c) => {
+  if (needsStepUp(c)) return stepUpResponse(c);
+  const { pin } = await c.req.json<{ pin: string }>();
+  if (!/^\d{4,8}$/.test(pin ?? "")) return c.json({ error: "PIN must be 4 to 8 digits" }, 400);
+  if (weakPin(pin)) return c.json({ error: "That PIN is too easy to guess" }, 400);
+  const h = await hashPassword(pin);
+  await c.env.CACHE.put(PIN_KEY, JSON.stringify({ hash: h.hash, salt: h.salt, iter: h.iter, len: pin.length }));
+  await audit(c.env, "pin_set", c);
+  return c.json({ ok: true });
+});
+
+auth.delete("/me/pin", async (c) => {
+  if (needsStepUp(c)) return stepUpResponse(c);
+  await c.env.CACHE.delete(PIN_KEY);
+  await audit(c.env, "pin_removed", c);
   return c.json({ ok: true });
 });
 

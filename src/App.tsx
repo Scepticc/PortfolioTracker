@@ -46,15 +46,16 @@ export default function App() {
     if (s.currency) setCur(s.currency);
   }, []);
 
+  // Lock = keep the weekly sign-in, but require Face ID or the PIN before showing anything again.
   const lock = useCallback(() => {
-    api.logout().catch(() => {});
-    setStatus((s) => (s ? { ...s, authenticated: false } : s));
+    fetch("/api/auth/lock", { method: "POST", keepalive: true, credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => {});
+    setStatus((s) => (s ? { ...s, authenticated: false, locked: true } : s));
   }, []);
 
   useEffect(() => {
     refreshStatus().catch(() => setStatus({ setupDone: true, authenticated: false, passkeys: 0 }));
     setApiHandlers({
-      onLocked: () => setStatus((s) => (s ? { ...s, authenticated: false } : s)),
+      onLocked: () => { api.status().then(setStatus).catch(() => setStatus((s) => (s ? { ...s, authenticated: false } : s))); },
       onReauth: () => new Promise<boolean>((resolve) => setReauth(() => resolve)),
     });
     const onHash = () => setRoute(readRoute());
@@ -68,10 +69,11 @@ export default function App() {
     if (!status?.authenticated) return;
     const mins = status.autolockMinutes ?? 5;
     const mark = () => (lastActive.current = Date.now());
-    // 0 = weekly: stay unlocked until the 7-day session ends.
+    // -1 = lock when the app is closed, 0 = never (only the weekly sign-in), else idle minutes.
     const check = () => { if (mins > 0 && Date.now() - lastActive.current > mins * 60_000) lock(); };
     const onVis = () => {
       setPrivacy(document.hidden);
+      if (document.hidden && mins === -1) { lock(); return; }
       if (!document.hidden) check(); else mark();
     };
     const evs = ["pointerdown", "keydown", "wheel", "touchstart"] as const;
@@ -122,7 +124,7 @@ export default function App() {
           <div className="sidebar-foot">
             <div className="sec-chip">
               <IShield size={15} />
-              {status.passkeys > 0 ? biometricLabel() : "Password + 2FA"} · {status.autolockMinutes === 0 ? "unlock weekly" : `locks in ${status.autolockMinutes ?? 5} min`}
+              {status.passkeys > 0 ? biometricLabel() : "Password + 2FA"} · {status.autolockMinutes === 0 ? "never locks" : status.autolockMinutes === -1 ? "locks when closed" : `locks in ${status.autolockMinutes ?? 5} min`}
             </div>
             <button className="ghost" onClick={lock}>Lock now</button>
           </div>

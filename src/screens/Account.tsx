@@ -4,8 +4,9 @@ import { useApp } from "../context";
 import { ago, dateTime, money, qty, ticker } from "../format";
 import { biometricLabel, defaultPasskeyName, passkeysSupported, registerPasskey } from "../auth";
 import { Card, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
+import { PinPad } from "../components/PinPad";
 import {
-  IChevron, IClock, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
+  IChevron, IClock, IGrid, ICurrency, IDevice, IDoc, IEyeOff, IFaceId, IHistory, IKey, ILaptop, ILock, ILogout, IShield, ITrash,
 } from "../components/Icons";
 
 function Row({ icon, label, value, onClick, children }: { icon: ReactNode; label: ReactNode; value?: ReactNode; onClick?: () => void; children?: ReactNode }) {
@@ -31,7 +32,7 @@ export function Account() {
   const [passkeys, setPasskeys] = useState<Awaited<ReturnType<typeof api.passkeys>>>([]);
   const [sessions, setSessions] = useState<Awaited<ReturnType<typeof api.sessions>>>([]);
   const [txs, setTxs] = useState<Tx[] | null>(null);
-  const [sheet, setSheet] = useState<null | "history" | "password" | "log">(null);
+  const [sheet, setSheet] = useState<null | "history" | "password" | "log" | "pin">(null);
   const [err, setErr] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
@@ -99,9 +100,13 @@ export function Account() {
             <ul className="list">
               <Row icon={<IClock size={16} />} label="Auto-lock">
                 <Segmented size="sm" value={String(status.autolockMinutes ?? 5)} onChange={(v) => setAutolock(Number(v))}
-                  options={["5", "15", "30", "0"].map((v) => ({ value: v, label: v === "0" ? "1 week" : `${v}m` }))} />
+                  options={["-1", "5", "15", "30", "0"].map((v) => ({ value: v, label: v === "-1" ? "On close" : v === "0" ? "Never" : `${v}m` }))} />
               </Row>
-              {status.autolockMinutes === 0 && <li className="hint pad-x">Stays unlocked on this device for up to 7 days. Balances still blur in the app switcher, and you can always tap Lock now.</li>}
+              <li className="hint pad-x">
+                {status.autolockMinutes === -1 ? "Locks as soon as you leave the app. " : status.autolockMinutes === 0 ? "Never locks by itself; balances still blur in the app switcher. " : `Locks after ${status.autolockMinutes ?? 5} minutes without use. `}
+                Unlock with {biometricLabel()}{status.pin ? " or your PIN" : ""}. A full sign-in is needed once a week.
+              </li>
+              <Row icon={<IGrid size={16} />} label="App PIN" value={status.pin ? `On · ${status.pinLength ?? ""} digits` : "Set up"} onClick={() => setSheet("pin")} />
               <Row icon={<IKey size={16} />} label="Password" value="Change" onClick={() => setSheet("password")} />
               <Row icon={<IShield size={16} />} label="Two-factor code" value="On · required" />
               <Row icon={<IHistory size={16} />} label="Security log" value="View" onClick={() => setSheet("log")} />
@@ -131,7 +136,10 @@ export function Account() {
             </ul>
           </Card>
 
-          <button className="action wide" onClick={lock}><ILock size={16} /> Lock now</button>
+          <div className="actions-2">
+            <button className="action" onClick={lock}><ILock size={16} /> Lock now</button>
+            <button className="action" onClick={async () => { if (confirm("Sign out of this device? You'll need Face ID or your password + code to get back in.")) { await api.logout().catch(() => {}); location.reload(); } }}><ILogout size={16} /> Sign out</button>
+          </div>
         </div>
       </div>
 
@@ -150,6 +158,7 @@ export function Account() {
       </Sheet>
       <PasswordSheet open={sheet === "password"} onClose={() => setSheet(null)} />
       <LogSheet open={sheet === "log"} onClose={() => setSheet(null)} />
+      <PinSheet open={sheet === "pin"} hasPin={!!status.pin} onClose={() => { setSheet(null); refreshStatus(); }} />
     </div>
   );
 }
@@ -195,6 +204,50 @@ function LogSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
             </li>
           ))}
         </ul>
+      )}
+    </Sheet>
+  );
+}
+
+function PinSheet({ open, hasPin, onClose }: { open: boolean; hasPin: boolean; onClose: () => void }) {
+  const [step, setStep] = useState<"new" | "confirm" | "done">("new");
+  const [first, setFirst] = useState("");
+  const [err, setErr] = useState<string | null>(null);
+  const [shake, setShake] = useState(0);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { setStep("new"); setFirst(""); setErr(null); } }, [open]);
+
+  const onPin = async (pin: string) => {
+    if (step === "new") {
+      if (pin.length < 4) return;
+      setFirst(pin); setErr(null); setStep("confirm"); setShake((n) => n + 1);
+      return;
+    }
+    if (pin !== first) { setErr("PINs don't match. Start again."); setStep("new"); setFirst(""); setShake((n) => n + 1); return; }
+    setBusy(true);
+    try { await api.setPin(pin); setStep("done"); }
+    catch (e) { setErr(e instanceof Error ? e.message : "Could not save PIN"); setStep("new"); setFirst(""); setShake((n) => n + 1); }
+    finally { setBusy(false); }
+  };
+  const remove = async () => {
+    if (!confirm("Remove the app PIN? You'll unlock with Face ID or password + code only.")) return;
+    try { await api.removePin(); onClose(); } catch (e) { setErr(e instanceof Error ? e.message : "Could not remove PIN"); }
+  };
+
+  return (
+    <Sheet open={open} onClose={onClose} title={hasPin ? "Change app PIN" : "Set an app PIN"}>
+      {step === "done" ? (
+        <div className="stack">
+          <p>PIN saved. Use it to unlock the app on any device you've signed in on this week.</p>
+          <button className="primary big" onClick={onClose}>Done</button>
+        </div>
+      ) : (
+        <div className="stack pin-sheet">
+          <p className="muted">{step === "new" ? "Choose 4 to 8 digits, then tap ✓. Avoid 1234 or 0000." : "Enter the same PIN again."}</p>
+          <PinPad key={step} onSubmit={onPin} error={err} shake={shake} busy={busy} />
+          {hasPin && step === "new" && <button type="button" className="link" onClick={remove}><ITrash size={14} /> Remove PIN</button>}
+          <p className="hint">Five wrong PINs sign the device out. The PIN only unlocks a device that already signed in with {biometricLabel()} or password + code this week.</p>
+        </div>
       )}
     </Sheet>
   );

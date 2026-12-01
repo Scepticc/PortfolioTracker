@@ -46,7 +46,7 @@ function useWidth() {
 
 export function MultiChart({
   t, series = [], bands = [], candles, height = 220, yFmt, xFmt, hover, onHover, zero, guides = [],
-  yDomain, showX = true, title, logScale, pickMode, onPick, pickFmt,
+  yDomain, showX = true, title, logScale, pickMode, onPick, pickFmt, upColor = UP, downColor = DOWN,
 }: {
   t: number[]; series?: MSeries[]; bands?: Band[]; candles?: Candles; height?: number;
   yFmt: (v: number) => string; xFmt: (t: number) => string;
@@ -55,6 +55,8 @@ export function MultiChart({
   yDomain?: [number, number]; showX?: boolean; title?: ReactNode; logScale?: boolean;
   /** Click-to-pick a value on the y axis (e.g. to place a price alert). */
   pickMode?: boolean; onPick?: (v: number) => void; pickFmt?: (v: number) => string;
+  /** Candle colours (default: the app's green/red). */
+  upColor?: string; downColor?: string;
 }) {
   const [ref, W] = useWidth();
   const [inside, setInside] = useState(false);
@@ -198,7 +200,7 @@ export function MultiChart({
             return <path key={s.name} d={d} fill="none" stroke={s.color} strokeWidth={s.width ?? 1.6} strokeDasharray={s.dash} strokeLinejoin="round" />;
           })}
           {candles && candles.c.map((c, i) => {
-            const o = candles.o[i], up = c >= o, col = up ? UP : DOWN;
+            const o = candles.o[i], up = c >= o, col = up ? upColor : downColor;
             const bw = Math.max(1, step * 0.66);
             const top = y(Math.max(o, c)), bot = y(Math.min(o, c));
             return (

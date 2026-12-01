@@ -100,22 +100,38 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
 
   return (
     <div className="qa-report">
-      <Card className={`qa-hero tone-${r.verdict.tone}`}>
-        <div className="qa-hero-top">
-          <AssetIcon symbol={meta.symbol} size={40} />
-          <div className="qa-title"><h2>{ticker(meta.symbol)}</h2><span className="muted small">{meta.name} · as of {dateShort(r.asOf)}</span></div>
-          <div className="qa-price"><b>{m(r.price)}</b><span className="muted small">ATR {m(r.atr)} · {(r.atrPct * 100).toFixed(1)}%/day</span></div>
+      <section className="qa-strip" aria-label="Summary">
+        <div className="qa-cell">
+          <span className="label">{ticker(meta.symbol)} · {meta.name}</span>
+          <b className="qa-big">{m(r.price)}</b>
+          <span className="muted small">as of {dateShort(r.asOf)}</span>
         </div>
-        <div className="qa-verdict">
+        <div className="qa-cell">
+          <span className="label">Verdict</span>
           <span className={`qa-badge ${r.verdict.tone}`}>{r.verdict.label}</span>
-          <span className="qa-score">checks <b>{r.checklist.filter((c) => c.ok).length}</b> ✓ · <b>{r.checklist.filter((c) => c.ok === false).length}</b> ✗</span>
+          <span className="muted small">{r.checklist.filter((c) => c.ok).length} checks pass · {r.checklist.filter((c) => c.ok === false).length} fail</span>
         </div>
-        <p>{r.verdict.text}</p>
-      </Card>
+        <div className="qa-cell">
+          <span className="label">First buy level</span>
+          <b>{P.tiers[0] ? (P.tiers[0].now ? "now" : m(P.tiers[0].limit)) : "—"}</b>
+          <span className="muted small mono">{P.tiers[0] && !P.tiers[0].now ? `${pctS(P.tiers[0].limit / r.price - 1)} · ${pc0(P.tiers[0].fillProb20)} fill / 1M` : P.tiers[0] ? "in the zone" : "no support"}</span>
+        </div>
+        <div className="qa-cell">
+          <span className="label">Stop · target 1</span>
+          <b className="qa-wrap">{P.stop !== null ? <span className="down">{m(P.stop)}</span> : "—"}{P.targets[0] && <> · <span className="up">{m(P.targets[0].price)}</span></>}</b>
+          <span className="muted small mono">{P.targets[0] ? `reward / risk ${P.targets[0].rr.toFixed(1)}×` : "—"}</span>
+        </div>
+        <div className="qa-cell">
+          <span className="label">Volatility</span>
+          <b>{(r.atrPct * 100).toFixed(2)}% / day</b>
+          <span className="muted small mono">ATR {m(r.atr)}</span>
+        </div>
+      </section>
+      <p className="qa-verdict-text">{r.verdict.text}</p>
 
       <div className="qa-grid">
         <div className="qa-col">
-        <Card className="chart-card qa-chart" title="SUPPORT & RESISTANCE MAP">
+        <Card className="chart-card qa-chart" title="SUPPORT & RESISTANCE">
           <LevelChart r={r} height={desktop ? 460 : 300} fmt={m} />
           <div className="qa-legend small muted">
             <span><i className="sw sup" />support zone</span><span><i className="sw res" />resistance zone</span>
@@ -134,39 +150,30 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
           {P.status === "no_support" ? <p className="muted">No support zone is strong enough to buy against. Wait for price to build a base.</p> : (
             <>
               <p className={`qa-status ${P.status}`}>
-                {P.status === "in_zone" ? "● Price is in the first buy zone now" : P.status === "near" ? "● Close to the first buy level: orders can go in" : "○ Waiting: price is above the buy levels"}
+                {P.status === "in_zone" ? "Price is in the first buy zone now" : P.status === "near" ? "Close to the first buy level: orders can go in" : "Waiting: price is above the buy levels"}
               </p>
-              <div className="qa-tiers">
-                {P.tiers.map((t, i) => (
-                  <div key={i} className="qa-tier">
-                    <div className="qa-tier-head">
-                      <span className="qa-tier-n">BUY {i + 1}</span>
-                      <b className="mono">{t.now ? "now" : m(t.limit)}</b>
-                      <span className="qa-alloc">{Math.round(t.weight * 100)}% of position</span>
-                    </div>
-                    <div className="small muted">
-                      Zone {m(t.zone.lo)}–{m(t.zone.hi)} · strength {t.zone.strength} · {t.now ? "active" : `${pc0(t.fillProb20)} chance to fill within a month · ${pctS(t.limit / r.price - 1)} from here`}
-                    </div>
-                    <ul className="qa-why">{t.why.map((w, j) => <li key={j}>{w}</li>)}</ul>
-                  </div>
-                ))}
+              <div className="qa-plan-scroll">
+                <table className="qa-orders">
+                  <thead><tr><th>Order</th><th>Limit</th><th>Size</th><th>Fill 1M</th></tr></thead>
+                  <tbody>
+                    {P.tiers.map((t, i) => (
+                      <tr key={i} title={`Zone ${m(t.zone.lo)}–${m(t.zone.hi)} · strength ${t.zone.strength}`}>
+                        <td className="buy">BUY {i + 1}</td><td>{t.now ? "now" : m(t.limit)}</td><td>{Math.round(t.weight * 100)}%</td><td>{t.now ? "active" : pc0(t.fillProb20)}</td>
+                      </tr>
+                    ))}
+                    <tr className="sum"><td>Avg entry</td><td>{m(P.avgEntry!)}</td><td colSpan={2}>100%</td></tr>
+                    <tr><td className="down">Stop</td><td className="down">{m(P.stop!)}</td><td colSpan={2} className="down">{pctS(P.stop! / P.avgEntry! - 1)}</td></tr>
+                    {P.targets.map((t, i) => (
+                      <tr key={`t${i}`} title={t.why}><td className="up">Target {i + 1}</td><td className="up">{m(t.price)}</td><td colSpan={2} className="muted">{pctS(t.price / P.avgEntry! - 1)} · {t.rr.toFixed(1)}R</td></tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
-              <dl className="qa-levels">
-                <div><dt>Average entry</dt><dd className="mono">{m(P.avgEntry!)}</dd></div>
-                <div><dt>Stop-loss</dt><dd className="mono down">{m(P.stop!)} <small>({pctS(P.stop! / P.avgEntry! - 1)})</small></dd></div>
-                <div className="wide"><dt>Why there</dt><dd className="small">{P.stopWhy.join("; ")}</dd></div>
-                {P.targets.map((t, i) => (
-                  <div key={i} className="wide qa-target">
-                    <dt>Target {i + 1}</dt>
-                    <dd><span className="mono up">{m(t.price)}</span> <small>({pctS(t.price / P.avgEntry! - 1)} · reward/risk {t.rr.toFixed(1)}×)</small><br /><small className="muted">{t.why}</small></dd>
-                  </div>
-                ))}
-                {size && (
-                  <div className="wide"><dt>Size for 1% portfolio risk{size.capped ? " (capped at 20%)" : ""}</dt>
-                    <dd className="mono">{size.units < 1 ? size.units.toFixed(4) : size.units.toFixed(size.units < 10 ? 2 : 0)} units ≈ {m(size.value)} <small>· {(size.share * 100).toFixed(1)}% of portfolio</small></dd>
-                  </div>
-                )}
-              </dl>
+              <div className="qa-notes">
+                <p><b>Buy levels.</b> {P.tiers.map((t, i) => `Buy ${i + 1}: ${t.why[0]}`).join(". ")}.</p>
+                <p><b>Stop.</b> {P.stopWhy.join("; ")}.</p>
+                {size && <p><b>Size for 1% portfolio risk{size.capped ? " (capped at 20%)" : ""}:</b> <span className="mono">{size.units < 1 ? size.units.toFixed(4) : size.units.toFixed(size.units < 10 ? 2 : 0)} units ≈ {m(size.value)}</span> · {(size.share * 100).toFixed(1)}% of portfolio</p>}
+              </div>
               {P.breakout && <p className="qa-alt small"><b>Breakout alternative:</b> buy-stop at {m(P.breakout.trigger)}. {P.breakout.why}.</p>}
               <div className="q-actions">
                 <button type="button" className="primary" onClick={alertTiers} disabled={P.tiers.every((t) => t.now)}><IBell size={14} /> Alert me at buy levels</button>
@@ -176,9 +183,9 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
             </>
           )}
         </Card>
-        <Card className="qa-check" title="CHECKLIST">
+        <Card className="qa-check" title={`CHECKLIST · ${r.checklist.filter((c) => c.ok).length} / ${r.checklist.length}`}>
           <ul className="qa-checklist">
-            {r.checklist.map((c, i) => <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "bad" : "na"}><span aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "✗" : "•"}</span>{c.text}</li>)}
+            {r.checklist.map((c, i) => <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "bad" : "na"}><span>{c.ok === true ? "PASS" : c.ok === false ? "FAIL" : "N/A"}</span>{c.text}</li>)}
           </ul>
         </Card>
         </div>
@@ -267,14 +274,14 @@ function LevelChart({ r, height, fmt }: { r: DeepReport; height: number; fmt: (v
   const shown = r.zones.filter((z) => inView(z.mid) && (planZones.has(z) || z.strength >= 70)).sort((a, b) => b.strength - a.strength).slice(0, 8);
   const bands: Band[] = shown.map((z) => {
     const a = 0.05 + 0.2 * (z.strength / 100);
-    const col = z.kind === "resistance" ? `rgba(255,69,58,${a})` : `rgba(50,215,75,${a})`;
+    const col = z.kind === "resistance" ? `rgba(229,83,75,${a})` : `rgba(63,182,139,${a})`;
     return { upper: sl(r.chart.t).map(() => z.hi), lower: sl(r.chart.t).map(() => z.lo), color: col };
   });
   const P = r.plan;
   const guides = [
-    ...P.tiers.filter((t) => !t.now && inView(t.limit)).map((t, i) => ({ v: t.limit, label: `buy ${i + 1}`, color: "#0a84ff" })),
-    ...(P.stop !== null && inView(P.stop) ? [{ v: P.stop, label: "stop", color: "#ff453a" }] : []),
-    ...P.targets.filter((t) => inView(t.price)).map((t, i) => ({ v: t.price, label: `T${i + 1}`, color: "#32d74b" })),
+    ...P.tiers.filter((t) => !t.now && inView(t.limit)).map((t, i) => ({ v: t.limit, label: `B${i + 1}`, color: "#4C8DFF" })),
+    ...(P.stop !== null && inView(P.stop) ? [{ v: P.stop, label: "SL", color: "#E5534B" }] : []),
+    ...P.targets.filter((t) => inView(t.price)).map((t, i) => ({ v: t.price, label: `T${i + 1}`, color: "#3FB68B" })),
   ];
   return (
     <>
@@ -283,10 +290,10 @@ function LevelChart({ r, height, fmt }: { r: DeepReport; height: number; fmt: (v
         t={sl(r.chart.t)} height={height} hover={hover} onHover={setHover} xFmt={dateShort}
         yFmt={(v) => (v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}k` : v.toFixed(v < 10 ? 2 : 0))}
         candles={{ o: sl(r.chart.o), h: sl(r.chart.h), l: sl(r.chart.l), c: sl(r.chart.c) }}
-        bands={bands} guides={guides}
+        bands={bands} guides={guides} upColor="#3FB68B" downColor="#E5534B"
         series={[
-          { name: "50-day", values: sl(r.chart.s50), color: "#ff9f0a", width: 1.2, fmt },
-          { name: "200-day", values: sl(r.chart.s200), color: "#bf5af2", width: 1.2, fmt },
+          { name: "50-day", values: sl(r.chart.s50), color: "#C99A3B", width: 1.2, fmt },
+          { name: "200-day", values: sl(r.chart.s200), color: "#6B7686", width: 1.2, fmt },
         ]}
       />
     </>

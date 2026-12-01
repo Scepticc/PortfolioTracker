@@ -81,11 +81,11 @@ function QuantCard({ q }: { q: QuantItem }) {
       <MultiChart
         t={q.chart.t} height={110} hover={hover} onHover={setHover} showX={false}
         yFmt={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v.toFixed(v < 10 ? 2 : 0))} xFmt={dateShort}
-        bands={[{ upper: q.chart.up, lower: q.chart.lo, color: "rgba(191,90,242,.08)" }]}
+        bands={[{ upper: q.chart.up, lower: q.chart.lo, color: "rgba(76,141,255,.07)" }]}
         series={[
-          { name: "Price", values: q.chart.c, color: "#f5f5f7", width: 1.6, fmt: m },
-          { name: "SMA 50", values: q.chart.s50, color: "#ff9f0a", width: 1.1, fmt: m },
-          { name: "SMA 200", values: q.chart.s200, color: "#0a84ff", width: 1.1, fmt: m },
+          { name: "Price", values: q.chart.c, color: "#E6EAF0", width: 1.5, fmt: m },
+          { name: "SMA 50", values: q.chart.s50, color: "#C99A3B", width: 1.1, fmt: m },
+          { name: "SMA 200", values: q.chart.s200, color: "#6B7686", width: 1.1, fmt: m },
         ]}
       />
       <FactorBars parts={q.parts} />
@@ -109,7 +109,7 @@ function QuantCard({ q }: { q: QuantItem }) {
 }
 
 export function QuantDesk() {
-  const { dataVersion } = useApp();
+  const { dataVersion, navigate } = useApp();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.quantList>> | null>(null);
   const [items, setItems] = useState<Record<string, QuantItem | "loading" | "error">>({});
   const [err, setErr] = useState<unknown>(null);
@@ -167,11 +167,22 @@ export function QuantDesk() {
       ) : (
         <>
           {done.length > 0 && (
-            <div className="buy-strip">
-              <span className="label">BUY SUGGESTIONS</span>
-              {buys.length === 0 ? <span className="muted small">None right now: no starred asset scores Buy or better.</span>
-                : buys.map((q) => <span key={q.symbol} className={`sig-chip ${SIG_CLASS[q.signal]}`}>{ticker(q.symbol)} <b>{q.score > 0 ? "+" : ""}{q.score}</b></span>)}
-            </div>
+            <Card className="table-card q-signals" title={`SIGNALS · ${done.length}`} action={<span className="muted small">{buys.length ? `${buys.length} buy suggestion${buys.length > 1 ? "s" : ""}` : "no buy suggestions"}</span>}>
+              <div className="q-signals-scroll">
+                <table>
+                  <thead><tr><th>Asset</th><th>Price</th><th>24h</th><th>Signal</th><th>Score</th></tr></thead>
+                  <tbody>{sorted.map((q) => (
+                    <tr key={q.symbol} className="clickable" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}>
+                      <td><b>{ticker(q.symbol).split(".")[0]}</b>{q.held && <span className="q-held">held</span>}</td>
+                      <td>{money(q.livePrice, q.currency)}</td>
+                      <td className={tone(q.liveChangePct)}>{pct(q.liveChangePct)}</td>
+                      <td><span className={`sig-tag ${SIG_CLASS[q.signal]}`}>{q.label}</span></td>
+                      <td>{q.score > 0 ? "+" : ""}{q.score}</td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            </Card>
           )}
           <div className="quant-grid">
             {sorted.map((q) => <QuantCard key={q.symbol} q={q} />)}

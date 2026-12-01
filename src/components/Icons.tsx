@@ -51,3 +51,4 @@ export const IExternal = mk(<path d="M14 4h6v6M20 4l-9 9M18 14v4a2 2 0 0 1-2 2H6
 export const IEdit = mk(<><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></>);
 export const IWallet = mk(<><rect x="3" y="6" width="18" height="14" rx="2.5" /><path d="M3 10h18M16 15h2M6 6l9-3 2 3" /></>);
 export const IPulse = mk(<path d="M3 12h4l2.5-6 4 12 2.5-6H21" />);
+export const IFlag = mk(<><path d="M5 21V4" /><path d="M5 4.5h11l-2 3.75 2 3.75H5" /></>);

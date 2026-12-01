@@ -77,6 +77,7 @@ export interface Box3Year {
   year: number; date: number; estimate: boolean; totalEur: number; complete: boolean;
   items: { symbol: string; name: string; type: AssetType; qty: number; eur: number | null; usd: number | null }[];
 }
+export interface Goal { target: number; currency: "EUR" | "USD"; start: number | null; startCapital: number | null; deadline: number | null; title: string; saved?: boolean }
 export type Targets = { mode: "type" | "asset"; weights: Record<string, number> };
 
 export interface NewsItem { id: string; title: string; publisher: string; link: string; time: number; thumb: string | null; tickers: string[] }
@@ -164,6 +165,8 @@ export const api = {
   box3: () => req<{ years: Box3Year[] }>("/plan/box3"),
   targets: () => req<Targets>("/plan/targets"),
   saveTargets: (t: Targets) => req("/plan/targets", { method: "PUT", json: t }),
+  goal: () => req<Goal>("/plan/goal"),
+  saveGoal: (g: Omit<Goal, "saved">) => req<{ ok: true; goal: Goal }>("/plan/goal", { method: "PUT", json: g }),
   newsHoldings: () => req<{ symbols: { symbol: string; name: string; held: boolean }[]; events: NewsEvent[]; items: NewsItem[] }>("/news/holdings"),
   newsMarket: () => req<{ snapshot: Quote[]; items: NewsItem[] }>("/news/market"),
   pushKey: () => req<{ publicKey: string; devices: { device: string; created: number; endpoint: string }[] }>("/push/key"),

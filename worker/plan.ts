@@ -74,3 +74,27 @@ plan.put("/targets", async (c) => {
   await c.env.CACHE.put(KEY, JSON.stringify({ mode: b.mode, weights: b.weights }));
   return c.json({ ok: true });
 });
+
+// ---------- personal goal (stored in KV, no expiry) ----------
+export type Goal = { target: number; currency: "EUR" | "USD"; start: number | null; startCapital: number | null; deadline: number | null; title: string };
+const GOAL_KEY = "settings:goal";
+const DEFAULT_GOAL: Goal = { target: 1_000_000, currency: "EUR", start: null, startCapital: null, deadline: null, title: "Road to a million" };
+
+plan.get("/goal", async (c) => {
+  const g = await c.env.CACHE.get<Goal>(GOAL_KEY, "json");
+  return c.json({ ...DEFAULT_GOAL, ...(g ?? {}), saved: !!g });
+});
+
+plan.put("/goal", async (c) => {
+  const b = await c.req.json<Partial<Goal>>();
+  const okNum = (v: unknown, max: number) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max;
+  const okTime = (v: unknown) => v === null || (typeof v === "number" && v > Date.UTC(1990, 0, 1) && v < Date.UTC(2100, 0, 1));
+  if (!okNum(b.target, 1e12) || !(b.target! > 0)) return c.json({ error: "Goal amount must be a positive number" }, 400);
+  if (b.currency !== "EUR" && b.currency !== "USD") return c.json({ error: "Currency must be EUR or USD" }, 400);
+  if (!okTime(b.start ?? null) || !okTime(b.deadline ?? null)) return c.json({ error: "Bad date" }, 400);
+  if (b.startCapital !== null && b.startCapital !== undefined && !okNum(b.startCapital, 1e12)) return c.json({ error: "Bad starting capital" }, 400);
+  const title = typeof b.title === "string" ? b.title.trim().slice(0, 60) : DEFAULT_GOAL.title;
+  const g: Goal = { target: b.target!, currency: b.currency, start: b.start ?? null, startCapital: b.startCapital ?? null, deadline: b.deadline ?? null, title: title || DEFAULT_GOAL.title };
+  await c.env.CACHE.put(GOAL_KEY, JSON.stringify(g));
+  return c.json({ ok: true, goal: g });
+});

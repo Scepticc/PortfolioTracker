@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, setApiHandlers, type Status } from "./api";
 import { Ctx, type TxPrefill } from "./context";
 import type { Cur } from "./format";
-import { IAccount, IAgents, IMarkets, INews, IPortfolio } from "./components/Icons";
+import { IAccount, IAgents, IFlag, IMarkets, INews, IPortfolio } from "./components/Icons";
+import { Goal } from "./screens/Goal";
 import { Lock, ReauthSheet } from "./screens/Lock";
 import { Portfolio } from "./screens/Portfolio";
 import { Analytics } from "./screens/Analytics";
@@ -21,6 +22,7 @@ import { useAlerts } from "./hooks";
 
 const TABS = [
   { id: "portfolio", label: "Portfolio", Icon: IPortfolio },
+  { id: "goal", label: "Goal", Icon: IFlag },
   { id: "markets", label: "Markets", Icon: IMarkets },
   { id: "news", label: "News", Icon: INews },
   { id: "quant", label: "Quant", Icon: IAgents },
@@ -143,6 +145,7 @@ export default function App() {
             activeTab === "news" ? <News /> :
             activeTab === "quant" ? <QuantLab section={quantSection} symbol={quantSection === "analysis" ? third : undefined} /> :
             activeTab === "account" ? <Account /> :
+            activeTab === "goal" ? <Goal /> :
             tab === "analytics" ? <Analytics /> :
             tab === "plan" ? <Plan /> : <Portfolio />}
         </main>

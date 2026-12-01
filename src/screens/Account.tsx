@@ -101,7 +101,7 @@ export function Account() {
           <Card title="SECURITY">
             <ul className="list">
               <Row icon={<IClock size={16} />} label="Auto-lock">
-                <Segmented size="sm" value={String(status.autolockMinutes ?? 5)} onChange={(v) => setAutolock(Number(v))}
+                <Segmented size="sm" className="autolock-seg" value={String(status.autolockMinutes ?? 5)} onChange={(v) => setAutolock(Number(v))}
                   options={["-1", "5", "15", "30", "0"].map((v) => ({ value: v, label: v === "-1" ? "On close" : v === "0" ? "Never" : `${v}m` }))} />
               </Row>
               <li className="hint pad-x">

@@ -319,9 +319,9 @@ td.down .stack-r small { color: var(--down); }
 
 /* quant desk */
 .quant { display: grid; gap: 14px; }
-.quant-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; justify-content: space-between; }
+.quant-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
 .quant-head h2 { font-size: 20px; }
-.quant-head p { margin: 4px 0 0; max-width: 640px; }
+.quant-head p { margin: 0; max-width: 640px; flex: 1 1 260px; }
 .quant-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .buy-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
 .sig-chip { font: 500 12px var(--mono); padding: 4px 9px; border-radius: 8px; border: 1px solid; }
@@ -371,8 +371,9 @@ td.down .stack-r small { color: var(--down); }
 .q-levels .wide { grid-column: 1 / -1; }
 .q-backtest { margin: 0; font-size: 12px; color: #c7c7cc; line-height: 1.45; }
 .q-backtest em { color: var(--warn); font-style: normal; }
-.q-actions { display: flex; gap: 8px; }
-.q-actions button { flex: 1; justify-content: center; white-space: nowrap; padding-left: 8px; padding-right: 8px; min-height: 40px; }
+.q-actions { display: grid; grid-template-columns: 1.5fr 1fr 1fr; gap: 8px; }
+.qa-plan .q-actions { grid-template-columns: 1.5fr 1fr; }
+.q-actions button { min-width: 0; justify-content: center; white-space: nowrap; padding-left: 8px; padding-right: 8px; min-height: 40px; }
 .agents-sub { margin-top: 8px; }
 
 /* brokers, cash, backup */
@@ -742,10 +743,9 @@ td.down .stack-r small { color: var(--down); }
 }
 
 /* ---------------- Quant tab ---------------- */
-.ql-tabs { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-.ql-tabs::-webkit-scrollbar { display: none; }
-.ql-tabs button { flex: none; padding: 8px 14px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); color: var(--muted); font-size: 13.5px; }
-.ql-tabs button.on { background: var(--text); color: #000; border-color: var(--text); font-weight: 600; }
+.ql-tabs { display: flex; gap: 2px; padding: 3px; border-radius: 12px; background: var(--panel); border: 1px solid var(--line); }
+.ql-tabs button { flex: 1; padding: 8px 10px; border-radius: 9px; color: var(--muted); font-size: 14px; font-weight: 500; }
+.ql-tabs button.on { background: #2c2c30; color: var(--text); box-shadow: 0 1px 2px #0008; }
 .agents.stack .two-col { margin-top: 0; }
 @media (max-width: 999px) { .hide-mobile { display: none; } }
 @media (min-width: 1000px) { .quant-lab .ql-tabs { display: none; } }
@@ -775,6 +775,8 @@ td.down .stack-r small { color: var(--down); }
 .qa-score { font: 12.5px var(--mono); color: var(--muted); }
 .qa-score b { color: var(--text); }
 .qa-grid { display: grid; gap: 14px; }
+.qa-col { display: contents; }
+.qa-chart { order: 1; } .qa-plan { order: 2; } .qa-check { order: 3; } .qa-ladder { order: 4; }
 .qa-cards { display: grid; gap: 14px; }
 .qa-chart { position: relative; }
 .qa-chart-ctl { position: absolute; top: 10px; right: 12px; }
@@ -850,5 +852,7 @@ td.down .stack-r small { color: var(--down); }
 @media (min-width: 760px) { .qa-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (min-width: 1000px) {
   .qa-grid { grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); align-items: start; }
-  .qa-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; }
+  .qa-col { display: grid; gap: 14px; align-content: start; min-width: 0; }
+  .qa-col > * { min-width: 0; }
+  .qa-cards { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
 }

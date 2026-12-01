@@ -4,8 +4,7 @@ import { useApp } from "../context";
 import { dateShort, money, pct, ticker, tone } from "../format";
 import { MultiChart } from "../components/MultiChart";
 import { AssetIcon, Card, Empty, ErrorNote, Spinner } from "../components/ui";
-import { IAgents, IBell, IChart, IDown, IRefresh } from "../components/Icons";
-import { usePortfolio } from "./Portfolio";
+import { IAgents, IChart, IDown, IRefresh } from "../components/Icons";
 
 const SIG_CLASS: Record<QuantSignal, string> = { strong_buy: "sig-strong", buy: "sig-buy", hold: "sig-hold", weak: "sig-weak", avoid: "sig-avoid" };
 const FACTORS: { key: keyof QuantItem["parts"]; label: string; hint: string }[] = [
@@ -46,23 +45,12 @@ function FactorBars({ parts }: { parts: QuantItem["parts"] }) {
   );
 }
 
-function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | null; eurUsd: number | null }) {
-  const { openTx, navigate, bump, hidden } = useApp();
+function QuantCard({ q }: { q: QuantItem }) {
+  const { openTx, navigate, bump } = useApp();
   const [hover, setHover] = useState<number | null>(null);
   const [note, setNote] = useState<string | null>(null);
-  const L = q.levels;
   const m = (v: number) => money(v, q.currency);
-  // Position size that risks ~1% of the portfolio between entry and stop.
-  const riskPerUnit = (L.entryLow + L.entryHigh) / 2 - L.stop;
-  const toAssetCur = q.currency === "USD" ? 1 : q.currency === "EUR" && eurUsd ? 1 / eurUsd : null;
-  const rawUnits = totalUsd && toAssetCur && riskPerUnit > 0 ? (0.01 * totalUsd * toAssetCur) / riskPerUnit : null;
-  // Never suggest more than 20% of the portfolio in one position, however tight the stop.
-  const maxUnits = totalUsd && toAssetCur ? (0.2 * totalUsd * toAssetCur) / L.entryHigh : null;
-  const units = rawUnits !== null && maxUnits !== null ? Math.min(rawUnits, maxUnits) : rawUnits;
-  const capped = rawUnits !== null && maxUnits !== null && rawUnits > maxUnits;
-  const shareOfPf = units !== null && totalUsd && toAssetCur ? (units * L.entryHigh) / (totalUsd * toAssetCur) : null;
   const bt = q.backtest;
-  const isBuy = q.signal === "buy" || q.signal === "strong_buy";
 
   const addAgent = async () => {
     // Watch for the next step up: Buy if it isn't one yet, otherwise Strong buy.
@@ -74,15 +62,6 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
         : `Agent on: you'll get a push when ${ticker(q.symbol)} scores ${threshold} or more (${threshold >= 40 ? "Strong buy" : "Buy"}).`);
       bump();
     } catch (e) { setNote(e instanceof Error ? e.message : "Could not create agent"); }
-  };
-
-  const alertAtEntry = async () => {
-    const level = Number(((L.entryLow + L.entryHigh) / 2).toPrecision(5));
-    try {
-      await api.addAlert({ symbol: q.symbol, condition: "below", threshold: level, note: `Quant entry zone (${q.label}, score ${q.score})` });
-      setNote(`Alert set: you'll be pinged below ${m(level)}`);
-      bump();
-    } catch (e) { setNote(e instanceof Error ? e.message : "Could not create alert"); }
   };
 
   return (
@@ -103,7 +82,6 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
         t={q.chart.t} height={110} hover={hover} onHover={setHover} showX={false}
         yFmt={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v.toFixed(v < 10 ? 2 : 0))} xFmt={dateShort}
         bands={[{ upper: q.chart.up, lower: q.chart.lo, color: "rgba(191,90,242,.08)" }]}
-        guides={[{ v: L.stop, label: "stop", color: "#ff453a" }, { v: L.target, label: "target", color: "#32d74b" }]}
         series={[
           { name: "Price", values: q.chart.c, color: "#f5f5f7", width: 1.6, fmt: m },
           { name: "SMA 50", values: q.chart.s50, color: "#ff9f0a", width: 1.1, fmt: m },
@@ -114,28 +92,16 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
       <ul className="q-reasons">
         {q.reasons.map((r, i) => <li key={i} className={r.tone}><span aria-hidden="true">{r.tone === "up" ? "▲" : r.tone === "down" ? "▼" : "•"}</span>{r.text}</li>)}
       </ul>
-      <dl className="q-levels">
-        <div><dt>Entry zone</dt><dd>{m(L.entryLow)} – {m(L.entryHigh)}</dd></div>
-        <div><dt>Stop-loss</dt><dd className="down">{m(L.stop)} <small>({pc(L.stop / q.price - 1)})</small></dd></div>
-        <div><dt>Target</dt><dd className="up">{m(L.target)} <small>({pc(L.target / q.price - 1)})</small></dd></div>
-        <div><dt>Reward / risk</dt><dd>{L.rr.toFixed(1)}×</dd></div>
-        {units !== null && (
-          <div className="wide"><dt>Size for 1% risk{capped ? " (capped at 20% of portfolio)" : ""}</dt>
-            <dd>{hidden ? "••" : `${units < 1 ? units.toFixed(4) : units.toFixed(units < 10 ? 2 : 0)} units ≈ ${m(units * L.entryHigh)}`}{shareOfPf !== null && <small> · {(shareOfPf * 100).toFixed(1)}% of portfolio</small>}</dd>
-          </div>
-        )}
-      </dl>
       <p className="q-backtest">
-        <b>Backtest, 2 years:</b>{" "}
+        <b>Track record:</b>{" "}
         {bt.buy.n >= 10
-          ? <>after past Buy signals the price moved <span className={tone(bt.buy.avg ?? 0)}>{pc(bt.buy.avg)}</span> on average over the next {bt.horizon} days, up {Math.round((bt.buy.win ?? 0) * 100)}% of the time (n={bt.buy.n}) — vs <span className={tone(bt.all.avg ?? 0)}>{pc(bt.all.avg)}</span> on any day.{(bt.buy.avg ?? 0) <= (bt.all.avg ?? 0) && <em> The signal hasn't beaten simply holding for this asset.</em>}</>
-          : <>too few past Buy signals to judge (n={bt.buy.n}).</>}
+          ? <>Buy signals averaged <span className={tone(bt.buy.avg ?? 0)}>{pc(bt.buy.avg)}</span> over {bt.horizon} days ({Math.round((bt.buy.win ?? 0) * 100)}% up) vs <span className={tone(bt.all.avg ?? 0)}>{pc(bt.all.avg)}</span> on any day.{(bt.buy.avg ?? 0) <= (bt.all.avg ?? 0) && <em> No edge on this asset.</em>}</>
+          : <>too few past Buy signals to judge.</>}
       </p>
       <div className="q-actions">
         <button type="button" className="primary" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}><IChart size={14} /> Full analysis</button>
-        <button type="button" className={isBuy ? "primary" : "ghost"} onClick={() => openTx({ symbol: q.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
+        <button type="button" className="ghost" onClick={() => openTx({ symbol: q.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
         <button type="button" className="ghost" onClick={addAgent} title="Push notification when this asset gets a (stronger) buy signal"><IAgents size={14} /> Agent</button>
-        <button type="button" className="ghost" onClick={alertAtEntry}><IBell size={14} /> Entry alert</button>
       </div>
       {note && <p className="small muted">{note}</p>}
     </Card>
@@ -144,7 +110,6 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
 
 export function QuantDesk() {
   const { dataVersion } = useApp();
-  const { data: pf } = usePortfolio();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.quantList>> | null>(null);
   const [items, setItems] = useState<Record<string, QuantItem | "loading" | "error">>({});
   const [err, setErr] = useState<unknown>(null);
@@ -188,13 +153,10 @@ export function QuantDesk() {
   return (
     <section className="quant" aria-label="Quant desk">
       <div className="quant-head">
-        <div>
-          <h2>Quant desk</h2>
-          <p className="muted small">Technical analysis of your starred assets{list?.settings.includeHeld ? " and holdings" : ""}: trend, momentum, entry timing, relative strength and 52-week range.</p>
-        </div>
+        <p className="muted small">Signals for your starred assets{list?.settings.includeHeld ? " and holdings" : ""}, refreshed daily. Open <b>Full analysis</b> for buy levels, stop and targets.</p>
         <div className="quant-controls">
-          <label className="check small"><input type="checkbox" checked={!!list?.settings.includeHeld} onChange={(e) => setSetting({ includeHeld: e.target.checked })} /> include holdings</label>
-          <label className="check small"><input type="checkbox" checked={list?.settings.notify ?? true} onChange={(e) => setSetting({ notify: e.target.checked })} /> notify on new buy signals</label>
+          <label className="check small"><input type="checkbox" checked={!!list?.settings.includeHeld} onChange={(e) => setSetting({ includeHeld: e.target.checked })} /> holdings</label>
+          <label className="check small"><input type="checkbox" checked={list?.settings.notify ?? true} onChange={(e) => setSetting({ notify: e.target.checked })} /> notify</label>
           <button type="button" className="icon-btn" aria-label="Refresh" onClick={() => setRound((r) => r + 1)}>{loading ? <Spinner /> : <IRefresh size={16} />}</button>
         </div>
       </div>
@@ -212,7 +174,7 @@ export function QuantDesk() {
             </div>
           )}
           <div className="quant-grid">
-            {sorted.map((q) => <QuantCard key={q.symbol} q={q} totalUsd={pf ? (pf.totals.total ?? pf.totals.value).usd : null} eurUsd={pf?.eurUsd ?? null} />)}
+            {sorted.map((q) => <QuantCard key={q.symbol} q={q} />)}
             {Object.entries(items).filter(([, v]) => v === "loading").map(([s]) => (
               <Card key={s} className="quant-card skeleton"><b>{ticker(s)}</b><Spinner /><span className="muted small">Analysing 2 years of prices…</span></Card>
             ))}

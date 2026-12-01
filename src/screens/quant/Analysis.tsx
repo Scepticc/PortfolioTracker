@@ -114,8 +114,9 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
       </Card>
 
       <div className="qa-grid">
+        <div className="qa-col">
         <Card className="chart-card qa-chart" title="SUPPORT & RESISTANCE MAP">
-          <LevelChart r={r} height={desktop ? 420 : 300} fmt={m} />
+          <LevelChart r={r} height={desktop ? 460 : 300} fmt={m} />
           <div className="qa-legend small muted">
             <span><i className="sw sup" />support zone</span><span><i className="sw res" />resistance zone</span>
             <span><i className="ln buy" />buy order</span><span><i className="ln stop" />stop</span><span><i className="ln tgt" />target</span>
@@ -123,6 +124,12 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
           </div>
         </Card>
 
+        <Card className="qa-ladder" title="KEY LEVELS">
+          <Ladder r={r} fmt={m} />
+          <p className="hint">Strength combines how many methods point at the zone with how it held up in the past. “Buyers early” means past bounces turned before reaching the middle of the zone, which is why the buy orders sit a little above it.</p>
+        </Card>
+        </div>
+        <div className="qa-col">
         <Card className="qa-plan" title="GAME PLAN">
           {P.status === "no_support" ? <p className="muted">No support zone is strong enough to buy against. Wait for price to build a base.</p> : (
             <>
@@ -169,18 +176,12 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
             </>
           )}
         </Card>
-      </div>
-
-      <div className="qa-grid">
-        <Card className="qa-ladder" title="KEY LEVELS">
-          <Ladder r={r} fmt={m} />
-          <p className="hint">Strength combines how many methods point at the zone with how it held up in the past. “Buyers early” means past bounces turned before reaching the middle of the zone, which is why the buy orders sit a little above it.</p>
-        </Card>
         <Card className="qa-check" title="CHECKLIST">
           <ul className="qa-checklist">
             {r.checklist.map((c, i) => <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "bad" : "na"}><span aria-hidden="true">{c.ok === true ? "✓" : c.ok === false ? "✗" : "•"}</span>{c.text}</li>)}
           </ul>
         </Card>
+        </div>
       </div>
 
       <div className="qa-cards">
@@ -295,7 +296,11 @@ function LevelChart({ r, height, fmt }: { r: DeepReport; height: number; fmt: (v
 function Ladder({ r, fmt }: { r: DeepReport; fmt: (v: number) => string }) {
   const [all, setAll] = useState(false);
   const inPlan = (z: Zone) => r.plan.tiers.some((t) => t.zone === z) || r.plan.targets.some((t) => t.zone === z);
-  const key = r.zones.filter((z) => z.strength >= 50 || inPlan(z) || z.kind === "inside");
+  // Key levels: the plan's zones, the zone price is in, and the nearest strong levels on each side.
+  const strongRes = r.zones.filter((z) => z.kind === "resistance" && z.strength >= 50).sort((a, b) => a.mid - b.mid).slice(0, 2);
+  const strongSup = r.zones.filter((z) => z.kind === "support" && z.strength >= 50).sort((a, b) => b.mid - a.mid).slice(0, 4);
+  const keySet = new Set([...strongRes, ...strongSup, ...r.zones.filter((z) => inPlan(z) || z.kind === "inside")]);
+  const key = r.zones.filter((z) => keySet.has(z));
   const list = all ? r.zones : key;
   const rows: (Zone | "price")[] = [];
   let placed = false;

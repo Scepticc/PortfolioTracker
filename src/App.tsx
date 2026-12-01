@@ -93,7 +93,7 @@ export default function App() {
   if (!status.authenticated) return <Lock status={status} onUnlocked={refreshStatus} />;
 
   const navigate = (p: string) => (location.hash = `/${p}`);
-  const [tab, sub] = route;
+  const [tab, sub, third] = route;
   const quantSection: QuantSection = tab === "agents" ? "agents" : (QUANT_SECTIONS.find((q) => q.id === sub)?.id ?? "desk");
   const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 
@@ -141,7 +141,7 @@ export default function App() {
             activeTab === "markets" ? <Markets /> :
             tab === "flow" ? <Flow initial={sub} /> :
             activeTab === "news" ? <News /> :
-            activeTab === "quant" ? <QuantLab section={quantSection} /> :
+            activeTab === "quant" ? <QuantLab section={quantSection} symbol={quantSection === "analysis" ? third : undefined} /> :
             activeTab === "account" ? <Account /> :
             tab === "analytics" ? <Analytics /> :
             tab === "plan" ? <Plan /> : <Portfolio />}

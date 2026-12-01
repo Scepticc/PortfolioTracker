@@ -4,7 +4,7 @@ import { useApp, useMoney } from "../context";
 import { dateShort, dateTime, money, pct, pick, qty, ticker, timeHM, tone } from "../format";
 import { TradingChart } from "../components/TradingChart";
 import { AssetIcon, Badge, Card, ErrorNote, Segmented, Spinner } from "../components/ui";
-import { IBack, IBell, IDown, IEdit, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
+import { IBack, IBell, IChart, IDown, IEdit, IFlow, IStar, ITransfer, ITrash, IUp } from "../components/Icons";
 import { AlertSheet } from "./Agents";
 import { fit, useDesktop, useViewportHeight } from "../hooks";
 
@@ -96,6 +96,7 @@ export function AssetDetail({ symbol }: { symbol: string }) {
             <button className="action primary" onClick={() => openTx({ symbol, type: "buy" })}><IDown size={16} /> Buy</button>
             <button className="action" disabled={p.qty <= 0} onClick={() => openTx({ symbol, type: "sell" })}><IUp size={16} /> Sell</button>
             <button className="action" onClick={() => openTx({ symbol, type: "transfer_in" })}><ITransfer size={16} /> Transfer</button>
+            <button className="action" onClick={() => navigate(`quant/analysis/${encodeURIComponent(symbol)}`)}><IChart size={16} /> Analysis</button>
           </div>
         </div>
 

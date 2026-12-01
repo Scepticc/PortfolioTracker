@@ -4,7 +4,7 @@ import { useApp } from "../context";
 import { dateShort, money, pct, ticker, tone } from "../format";
 import { MultiChart } from "../components/MultiChart";
 import { AssetIcon, Card, Empty, ErrorNote, Spinner } from "../components/ui";
-import { IAgents, IBell, IDown, IRefresh } from "../components/Icons";
+import { IAgents, IBell, IChart, IDown, IRefresh } from "../components/Icons";
 import { usePortfolio } from "./Portfolio";
 
 const SIG_CLASS: Record<QuantSignal, string> = { strong_buy: "sig-strong", buy: "sig-buy", hold: "sig-hold", weak: "sig-weak", avoid: "sig-avoid" };
@@ -132,6 +132,7 @@ function QuantCard({ q, totalUsd, eurUsd }: { q: QuantItem; totalUsd: number | n
           : <>too few past Buy signals to judge (n={bt.buy.n}).</>}
       </p>
       <div className="q-actions">
+        <button type="button" className="primary" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}><IChart size={14} /> Full analysis</button>
         <button type="button" className={isBuy ? "primary" : "ghost"} onClick={() => openTx({ symbol: q.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
         <button type="button" className="ghost" onClick={addAgent} title="Push notification when this asset gets a (stronger) buy signal"><IAgents size={14} /> Agent</button>
         <button type="button" className="ghost" onClick={alertAtEntry}><IBell size={14} /> Entry alert</button>

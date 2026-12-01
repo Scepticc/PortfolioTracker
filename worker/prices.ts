@@ -179,13 +179,19 @@ function hashStr(s: string) {
   for (const ch of s) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return h;
 }
-/** Deterministic price for a symbol at time t: smooth multi-frequency walk. */
+/** Smooth deterministic noise in [-1, 1] (value noise with smoothstep). */
+function vnoise(x: number, seed: number) {
+  const r = (i: number) => { const v = Math.sin(i * 127.1 + seed * 0.0001 * 311.7) * 43758.5453; return (v - Math.floor(v)) * 2 - 1; };
+  const i = Math.floor(x), f = x - i, s = f * f * (3 - 2 * f);
+  return r(i) + (r(i + 1) - r(i)) * s;
+}
+/** Deterministic price for a symbol at time t: a smooth random walk with trends, swings and noise. */
 function mockPrice(sym: string, t: number) {
   const m = MOCK[sym];
-  const h = hashStr(sym);
+  const h = hashStr(sym) % 100000;
   const d = t / 86_400_000;
   const drift = 1 + 0.35 * Math.sin(d / 97 + h) * m.vol * 10;
-  const wave = 1 + m.vol * (Math.sin(d * 1.7 + h) + 0.6 * Math.sin(d * 7.3 + h / 3) + 0.3 * Math.sin(d * 41 + h / 7));
+  const wave = 1 + m.vol * (3.2 * vnoise(d / 40, h) + 1.8 * vnoise(d / 12, h + 7) + 0.9 * vnoise(d / 4, h + 13) + 0.5 * vnoise(d, h + 29));
   return m.base * drift * wave;
 }
 function mockSeries(sym: string, range: Range): Series {

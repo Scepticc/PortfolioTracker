@@ -5,7 +5,8 @@ import { api, type Goal as GoalT, type HistoryPoint, type Tx } from "../api";
 import { useApp } from "../context";
 import { compact, money, pick, ticker, type Cur } from "../format";
 import { MultiChart } from "../components/MultiChart";
-import { AssetIcon, Card, Empty, ErrorNote, Sheet, Spinner } from "../components/ui";
+import { AssetIcon, Card, Empty, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
+import { ViewSwitch } from "./Analytics";
 import { IEdit } from "../components/Icons";
 import { useDesktop } from "../hooks";
 import { usePortfolio } from "./Portfolio";
@@ -47,7 +48,7 @@ function replay(txs: Tx[], cur: Cur): Trade[] {
 }
 
 export function Goal() {
-  const { currency, hidden, dataVersion } = useApp();
+  const { currency, setCurrency, hidden, dataVersion } = useApp();
   const desktop = useDesktop();
   const { data: pf, err } = usePortfolio();
   const [goal, setGoal] = useState<GoalT | null>(null);
@@ -115,12 +116,20 @@ export function Goal() {
   return (
     <div className="page goal">
       <header className="page-head">
+        <div className="head-title"><h1 className="title-sm">Portfolio</h1></div>
+        <div className="head-actions">
+          {desktop && <ViewSwitch value="goal" />}
+          <Segmented className="cur-seg" value={currency} onChange={setCurrency} options={[{ value: "EUR", label: desktop ? "€ EUR" : "€" }, { value: "USD", label: desktop ? "$ USD" : "$" }]} />
+        </div>
+      </header>
+      {!desktop && <ViewSwitch value="goal" />}
+      <div className="goal-head">
         <div>
-          <h1>{goal.title}</h1>
+          <h2>{goal.title}</h2>
           <p className="muted small goal-sub">Progress towards {m(c.target, 0)} · not financial advice</p>
         </div>
         <button className="ghost small" onClick={() => setEdit(true)}><IEdit size={14} /> Edit goal</button>
-      </header>
+      </div>
 
       <div className="goal-strip">
         <span className="goal-date">— {fmtDate(now).toUpperCase()} · {new Date(now).toLocaleTimeString("en-GB")}</span>

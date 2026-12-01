@@ -92,7 +92,7 @@ label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
 .seg-sm button { padding: 4px 8px; min-height: 28px; font: 500 11px var(--mono); border-radius: 7px; }
 .cur-seg { padding: 2px; border-radius: 10px; }
 .cur-seg button { min-width: 40px; height: 36px; padding: 0 10px; font-weight: 600; font-size: 14px; border-radius: 8px; }
-.range-full { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; margin-top: 8px; background: #000; }
+.range-full { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; margin-top: 8px; background: #000; }
 .range-full button { min-height: 32px; }
 
 .badge { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 8px; font: 500 12px var(--mono); white-space: nowrap; }
@@ -120,7 +120,7 @@ label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
 .sidebar { display: none; }
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
-  display: grid; grid-template-columns: repeat(6, minmax(0, 1fr));
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr));
   padding: 8px 4px calc(8px + var(--safe-b));
   background: rgba(10, 10, 12, 0.82); backdrop-filter: blur(20px) saturate(1.4); -webkit-backdrop-filter: blur(20px) saturate(1.4);
   border-top: 1px solid var(--line);
@@ -858,8 +858,9 @@ td.down .stack-r small { color: var(--down); }
 }
 
 /* ---------------- Goal ---------------- */
-.goal .page-head { align-items: flex-start; }
-.goal .page-head > button { white-space: nowrap; flex: none; }
+.goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.goal-head h2 { margin: 0; font-size: 22px; }
+.goal-head > button { white-space: nowrap; flex: none; }
 .goal-table td.l, .goal-table th.l { text-align: left; }
 .goal-sub { margin: 4px 0 0; }
 .goal-strip { display: flex; justify-content: space-between; align-items: center; gap: 10px; font: 500 11.5px var(--mono); letter-spacing: .12em; color: var(--muted); padding: 2px 2px 0; }

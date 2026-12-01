@@ -13,13 +13,13 @@ const BENCH_COLORS: Record<string, string> = { "^GSPC": "#ff9f0a", URTH: "#0a84f
 const pctFmt = (d = 2) => (v: number) => `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(d)}%`;
 const axisPct = (v: number) => `${(v * 100).toFixed(Math.abs(v) < 0.1 && v !== 0 ? 1 : 0)}%`;
 
-export function ViewSwitch({ value }: { value: "overview" | "analytics" | "plan" }) {
+export function ViewSwitch({ value }: { value: "overview" | "analytics" | "plan" | "goal" }) {
   const { navigate } = useApp();
   return (
     <Segmented
       className="view-switch" value={value}
       onChange={(v) => navigate(v === "overview" ? "portfolio" : v)}
-      options={[{ value: "overview", label: "Overview" }, { value: "analytics", label: "Analytics" }, { value: "plan", label: "Plan" }]}
+      options={[{ value: "overview", label: "Overview" }, { value: "analytics", label: "Analytics" }, { value: "plan", label: "Plan" }, { value: "goal", label: "Goal" }]}
     />
   );
 }

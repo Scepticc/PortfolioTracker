@@ -22,7 +22,6 @@ import { useAlerts } from "./hooks";
 
 const TABS = [
   { id: "portfolio", label: "Portfolio", Icon: IPortfolio },
-  { id: "goal", label: "Goal", Icon: IFlag },
   { id: "markets", label: "Markets", Icon: IMarkets },
   { id: "news", label: "News", Icon: INews },
   { id: "quant", label: "Quant", Icon: IAgents },
@@ -97,7 +96,7 @@ export default function App() {
   const navigate = (p: string) => (location.hash = `/${p}`);
   const [tab, sub, third] = route;
   const quantSection: QuantSection = tab === "agents" ? "agents" : (QUANT_SECTIONS.find((q) => q.id === sub)?.id ?? "desk");
-  const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
+  const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" || tab === "goal" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 
   const ctx = {
     status, currency, hidden, navigate, dataVersion, lock, refreshStatus,
@@ -125,6 +124,10 @@ export default function App() {
             <a key="plan" href="#/plan" className={`sub ${tab === "plan" ? "on" : ""}`} aria-current={tab === "plan" ? "page" : undefined}>
               <ITarget size={17} /> Plan
             </a>
+          ), (
+            <a key="goal" href="#/goal" className={`sub ${tab === "goal" ? "on" : ""}`} aria-current={tab === "goal" ? "page" : undefined}>
+              <IFlag size={17} /> Goal
+            </a>
           )] : TABS[i].id === "quant" && activeTab === "quant" ? [el, ...QUANT_SECTIONS.map((q) => (
             <a key={`q-${q.id}`} href={`#/quant/${q.id}`} className={`sub ${quantSection === q.id ? "on" : ""}`} aria-current={quantSection === q.id ? "page" : undefined}>
               {q.label}
@@ -145,9 +148,9 @@ export default function App() {
             activeTab === "news" ? <News /> :
             activeTab === "quant" ? <QuantLab section={quantSection} symbol={quantSection === "analysis" ? third : undefined} /> :
             activeTab === "account" ? <Account /> :
-            activeTab === "goal" ? <Goal /> :
             tab === "analytics" ? <Analytics /> :
-            tab === "plan" ? <Plan /> : <Portfolio />}
+            tab === "plan" ? <Plan /> :
+            tab === "goal" ? <Goal /> : <Portfolio />}
         </main>
         <nav className="tabbar" aria-label="Tabs">
           {TABS.map(({ id, label, Icon }) => (

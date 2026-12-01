@@ -870,8 +870,8 @@ td.down .stack-r small { color: var(--down); }
 .goal-top, .goal-mid { display: grid; gap: 14px; }
 .goal-top > *, .goal-mid > * { min-width: 0; }
 .goal-hero { display: grid; gap: 10px; border-left: 3px solid var(--text); }
-.goal-big { font-size: clamp(64px, 17vw, 120px); font-weight: 700; line-height: 0.95; letter-spacing: -0.05em; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
-.goal-big small { font-size: 0.32em; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
+.goal-big { font-size: clamp(40px, 10vw, 64px); font-weight: 700; line-height: 1; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; margin: 4px 0 2px; }
+.goal-big small { font-size: 0.4em; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
 .goal-of { font: 500 clamp(18px, 4.6vw, 24px) var(--mono); }
 .goal-lines { display: grid; gap: 4px; margin: 2px 0 4px; }
 .goal-lines > div { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; }

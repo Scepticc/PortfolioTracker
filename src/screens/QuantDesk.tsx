@@ -1,119 +1,35 @@
+// Quant desk: a one-glance overview of the technical signal for every starred asset
+// (and optionally holdings). Tap an asset for the full analysis with buy levels.
+// Mechanical signals on past prices, not financial advice.
 import { useEffect, useState } from "react";
 import { api, type QuantItem, type QuantSignal } from "../api";
 import { useApp } from "../context";
-import { dateShort, money, pct, ticker, tone } from "../format";
-import { MultiChart } from "../components/MultiChart";
+import { money, pct, ticker, tone } from "../format";
 import { AssetIcon, Card, Empty, ErrorNote, Spinner } from "../components/ui";
-import { IAgents, IChart, IDown, IRefresh } from "../components/Icons";
+import { IAgents, IChart, IChevron, IRefresh } from "../components/Icons";
 
 const SIG_CLASS: Record<QuantSignal, string> = { strong_buy: "sig-strong", buy: "sig-buy", hold: "sig-hold", weak: "sig-weak", avoid: "sig-avoid" };
-const FACTORS: { key: keyof QuantItem["parts"]; label: string; hint: string }[] = [
-  { key: "trend", label: "Trend", hint: "Price vs 50/200-day averages" },
-  { key: "momentum", label: "Momentum", hint: "MACD + RSI" },
-  { key: "entry", label: "Entry", hint: "Position in Bollinger band" },
-  { key: "rs", label: "Rel. strength", hint: "3-month return vs benchmark" },
-  { key: "range", label: "52-week", hint: "Position in yearly range" },
-];
-const pc = (v: number | null, d = 1) => (v === null ? "—" : `${v >= 0 ? "+" : "−"}${Math.abs(v * 100).toFixed(d)}%`);
 
-function ScoreBar({ score }: { score: number }) {
-  const left = ((score + 100) / 200) * 100;
+/** Score −100…+100 as 20 blocks filled from the middle, like the goal bar. */
+function ScoreBlocks({ score }: { score: number }) {
+  const n = 20, mid = n / 2, k = Math.round((Math.abs(score) / 100) * mid);
   return (
-    <div className="score-bar" role="img" aria-label={`Score ${score} out of 100`}>
-      <span className="zone avoid" /><span className="zone weak" /><span className="zone hold" /><span className="zone buy" /><span className="zone strong" />
-      <i style={{ left: `${left}%` }} />
-    </div>
-  );
-}
-
-function FactorBars({ parts }: { parts: QuantItem["parts"] }) {
-  return (
-    <div className="factors">
-      {FACTORS.map((f) => {
-        const v = parts[f.key];
-        return (
-          <div key={f.key} className="factor" title={f.hint}>
-            <span className="f-label">{f.label}</span>
-            <span className="f-track">
-              {v !== null && <i className={v >= 0 ? "pos" : "neg"} style={v >= 0 ? { left: "50%", width: `${v * 50}%` } : { right: "50%", width: `${-v * 50}%` }} />}
-            </span>
-            <span className={`f-val ${v === null ? "muted" : tone(v)}`}>{v === null ? "n/a" : (v > 0 ? "+" : "") + v.toFixed(2)}</span>
-          </div>
-        );
+    <span className="qd-blocks" role="img" aria-label={`Score ${score}`}>
+      {Array.from({ length: n }, (_, i) => {
+        const on = score >= 0 ? i >= mid && i < mid + k : i < mid && i >= mid - k;
+        return <i key={i} className={on ? (score >= 0 ? "pos" : "neg") : ""} />;
       })}
-    </div>
-  );
-}
-
-function QuantCard({ q }: { q: QuantItem }) {
-  const { openTx, navigate, bump } = useApp();
-  const [hover, setHover] = useState<number | null>(null);
-  const [note, setNote] = useState<string | null>(null);
-  const m = (v: number) => money(v, q.currency);
-  const bt = q.backtest;
-
-  const addAgent = async () => {
-    // Watch for the next step up: Buy if it isn't one yet, otherwise Strong buy.
-    const threshold = q.score < 15 ? 15 : q.score < 40 ? 40 : 15;
-    try {
-      await api.addAlert({ symbol: q.symbol, condition: "quant_buy", threshold, repeat: true, note: "Quant agent" });
-      setNote(q.score >= 40
-        ? "Agent on: already Strong buy, you'll be pinged whenever it scores Buy or better again (max once a day)."
-        : `Agent on: you'll get a push when ${ticker(q.symbol)} scores ${threshold} or more (${threshold >= 40 ? "Strong buy" : "Buy"}).`);
-      bump();
-    } catch (e) { setNote(e instanceof Error ? e.message : "Could not create agent"); }
-  };
-
-  return (
-    <Card className={`quant-card ${SIG_CLASS[q.signal]}`}>
-      <div className="q-head">
-        <button type="button" className="q-asset" onClick={() => navigate(`asset/${encodeURIComponent(q.symbol)}`)}>
-          <AssetIcon symbol={q.symbol} size={32} />
-          <span><b>{ticker(q.symbol)}</b><small>{q.name}{q.held ? " · held" : ""}</small></span>
-        </button>
-        <span className="q-price"><b>{m(q.livePrice)}</b><small className={tone(q.liveChangePct)}>{pct(q.liveChangePct)}</small></span>
-      </div>
-      <div className="q-signal">
-        <span className={`sig-badge ${SIG_CLASS[q.signal]}`}>{q.label}</span>
-        <span className="q-score">score <b>{q.score > 0 ? "+" : ""}{q.score}</b></span>
-      </div>
-      <ScoreBar score={q.score} />
-      <MultiChart
-        t={q.chart.t} height={110} hover={hover} onHover={setHover} showX={false}
-        yFmt={(v) => (v >= 1000 ? `${Math.round(v / 1000)}k` : v.toFixed(v < 10 ? 2 : 0))} xFmt={dateShort}
-        bands={[{ upper: q.chart.up, lower: q.chart.lo, color: "rgba(76,141,255,.07)" }]}
-        series={[
-          { name: "Price", values: q.chart.c, color: "#E6EAF0", width: 1.5, fmt: m },
-          { name: "SMA 50", values: q.chart.s50, color: "#C99A3B", width: 1.1, fmt: m },
-          { name: "SMA 200", values: q.chart.s200, color: "#6B7686", width: 1.1, fmt: m },
-        ]}
-      />
-      <FactorBars parts={q.parts} />
-      <ul className="q-reasons">
-        {q.reasons.map((r, i) => <li key={i} className={r.tone}><span aria-hidden="true">{r.tone === "up" ? "▲" : r.tone === "down" ? "▼" : "•"}</span>{r.text}</li>)}
-      </ul>
-      <p className="q-backtest">
-        <b>Track record:</b>{" "}
-        {bt.buy.n >= 10
-          ? <>Buy signals averaged <span className={tone(bt.buy.avg ?? 0)}>{pc(bt.buy.avg)}</span> over {bt.horizon} days ({Math.round((bt.buy.win ?? 0) * 100)}% up) vs <span className={tone(bt.all.avg ?? 0)}>{pc(bt.all.avg)}</span> on any day.{(bt.buy.avg ?? 0) <= (bt.all.avg ?? 0) && <em> No edge on this asset.</em>}</>
-          : <>too few past Buy signals to judge.</>}
-      </p>
-      <div className="q-actions">
-        <button type="button" className="primary" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}><IChart size={14} /> Full analysis</button>
-        <button type="button" className="ghost" onClick={() => openTx({ symbol: q.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
-        <button type="button" className="ghost" onClick={addAgent} title="Push notification when this asset gets a (stronger) buy signal"><IAgents size={14} /> Agent</button>
-      </div>
-      {note && <p className="small muted">{note}</p>}
-    </Card>
+    </span>
   );
 }
 
 export function QuantDesk() {
-  const { dataVersion, navigate } = useApp();
+  const { dataVersion, navigate, bump } = useApp();
   const [list, setList] = useState<Awaited<ReturnType<typeof api.quantList>> | null>(null);
   const [items, setItems] = useState<Record<string, QuantItem | "loading" | "error">>({});
   const [err, setErr] = useState<unknown>(null);
   const [round, setRound] = useState(0);
+  const [note, setNote] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -145,15 +61,27 @@ export function QuantDesk() {
     setRound((r) => r + 1);
   };
 
+  const addAgent = async (q: QuantItem) => {
+    const threshold = q.score < 15 ? 15 : q.score < 40 ? 40 : 15;
+    try {
+      await api.addAlert({ symbol: q.symbol, condition: "quant_buy", threshold, repeat: true, note: "Quant agent" });
+      setNote(`Agent on: you'll get a push when ${ticker(q.symbol)} scores ${threshold} or more.`);
+      bump();
+    } catch (e) { setNote(e instanceof Error ? e.message : "Could not create agent"); }
+  };
+
   const done = Object.values(items).filter((v): v is QuantItem => typeof v === "object");
   const sorted = [...done].sort((a, b) => b.score - a.score);
-  const buys = sorted.filter((q) => q.signal === "buy" || q.signal === "strong_buy");
   const loading = Object.values(items).filter((v) => v === "loading").length;
+  const failed = Object.entries(items).filter(([, v]) => v === "error").map(([s]) => s);
+  const top = sorted[0];
+  const count = (s: QuantSignal[]) => done.filter((q) => s.includes(q.signal)).length;
+  const reason = (q: QuantItem) => q.reasons.find((r) => r.tone === (q.score >= 0 ? "up" : "down"))?.text ?? q.reasons[0]?.text ?? "";
 
   return (
-    <section className="quant" aria-label="Quant desk">
-      <div className="quant-head">
-        <p className="muted small">Signals for your starred assets{list?.settings.includeHeld ? " and holdings" : ""}, refreshed daily. Open <b>Full analysis</b> for buy levels, stop and targets.</p>
+    <section className="quant qd" aria-label="Quant desk">
+      <div className="qd-bar">
+        <span className="muted small">Your starred assets{list?.settings.includeHeld ? " and holdings" : ""}, refreshed daily.</span>
         <div className="quant-controls">
           <label className="check small"><input type="checkbox" checked={!!list?.settings.includeHeld} onChange={(e) => setSetting({ includeHeld: e.target.checked })} /> holdings</label>
           <label className="check small"><input type="checkbox" checked={list?.settings.notify ?? true} onChange={(e) => setSetting({ notify: e.target.checked })} /> notify</label>
@@ -163,39 +91,65 @@ export function QuantDesk() {
       <ErrorNote error={err} />
 
       {list && list.items.length === 0 ? (
-        <Card><Empty>Star assets in Markets (or turn on “include holdings”) and the quant desk will analyse them here.</Empty></Card>
+        <Card><Empty>Star assets in Markets (or turn on “holdings”) and the desk will rate them here.</Empty></Card>
+      ) : !top ? (
+        <Card className="qd-hero"><div className="center pad"><Spinner /><p className="muted small">Analysing 2 years of prices…</p></div></Card>
       ) : (
         <>
-          {done.length > 0 && (
-            <Card className="table-card q-signals" title={`SIGNALS · ${done.length}`} action={<span className="muted small">{buys.length ? `${buys.length} buy suggestion${buys.length > 1 ? "s" : ""}` : "no buy suggestions"}</span>}>
-              <div className="q-signals-scroll">
-                <table>
-                  <thead><tr><th>Asset</th><th>Price</th><th>24h</th><th>Signal</th><th>Score</th></tr></thead>
-                  <tbody>{sorted.map((q) => (
-                    <tr key={q.symbol} className="clickable" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}>
-                      <td><b>{ticker(q.symbol).split(".")[0]}</b>{q.held && <span className="q-held">held</span>}</td>
-                      <td>{money(q.livePrice, q.currency)}</td>
-                      <td className={tone(q.liveChangePct)}>{pct(q.liveChangePct)}</td>
-                      <td><span className={`sig-tag ${SIG_CLASS[q.signal]}`}>{q.label}</span></td>
-                      <td>{q.score > 0 ? "+" : ""}{q.score}</td>
-                    </tr>
-                  ))}</tbody>
-                </table>
+          <Card className="qd-hero">
+            <span className="label">TOP SETUP RIGHT NOW</span>
+            <div className="qd-hero-row">
+              <div className="qd-hero-main">
+                <div className="qd-big">{top.score > 0 ? "+" : ""}{top.score}<small>/100</small></div>
+                <div className="qd-hero-asset">
+                  <AssetIcon symbol={top.symbol} size={30} />
+                  <span><b>{ticker(top.symbol)}</b><small>{top.name}</small></span>
+                  <span className={`sig-tag ${SIG_CLASS[top.signal]}`}>{top.label}</span>
+                </div>
+                <p className="qd-hero-why">{reason(top)}</p>
               </div>
-            </Card>
-          )}
-          <div className="quant-grid">
-            {sorted.map((q) => <QuantCard key={q.symbol} q={q} />)}
-            {Object.entries(items).filter(([, v]) => v === "loading").map(([s]) => (
-              <Card key={s} className="quant-card skeleton"><b>{ticker(s)}</b><Spinner /><span className="muted small">Analysing 2 years of prices…</span></Card>
-            ))}
-            {Object.entries(items).filter(([, v]) => v === "error").map(([s]) => (
-              <Card key={s} className="quant-card"><b>{ticker(s)}</b><span className="muted small">Not enough price history to analyse yet.</span></Card>
-            ))}
-          </div>
+              <div className="qd-hero-side">
+                <span className="qd-price">{money(top.livePrice, top.currency)}</span>
+                <span className={`small ${tone(top.liveChangePct)}`}>{pct(top.liveChangePct)} today</span>
+              </div>
+            </div>
+            <ScoreBlocks score={top.score} />
+            <div className="goal-kpis qd-kpis">
+              <div><span className="label">Buy signals</span><b className="up">{count(["strong_buy", "buy"])}</b><small>of {done.length} assets</small></div>
+              <div><span className="label">Hold</span><b>{count(["hold"])}</b><small>no clear edge</small></div>
+              <div><span className="label">Weak / avoid</span><b className="down">{count(["weak", "avoid"])}</b><small>stay patient</small></div>
+              <div><span className="label">Next refresh</span><b>daily</b><small>after the US close</small></div>
+            </div>
+            <div className="q-actions qd-actions">
+              <button type="button" className="primary" onClick={() => navigate(`quant/analysis/${encodeURIComponent(top.symbol)}`)}><IChart size={14} /> Buy levels for {ticker(top.symbol).split(".")[0]}</button>
+              <button type="button" className="ghost" onClick={() => addAgent(top)}><IAgents size={14} /> Agent</button>
+            </div>
+            {note && <p className="small muted">{note}</p>}
+          </Card>
+
+          <Card className="table-card qd-list" title={`ALL SIGNALS · ${done.length}`}>
+            <ul>
+              {sorted.map((q) => (
+                <li key={q.symbol}>
+                  <button type="button" className="qd-row" onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}>
+                    <AssetIcon symbol={q.symbol} size={30} />
+                    <span className="qd-name"><b>{ticker(q.symbol).split(".")[0]}{q.held && <em>held</em>}</b><small>{reason(q)}</small></span>
+                    <span className="qd-score"><ScoreBlocks score={q.score} /><span className="mono">{q.score > 0 ? "+" : ""}{q.score}</span></span>
+                    <span className={`sig-tag ${SIG_CLASS[q.signal]}`}>{q.label}</span>
+                    <span className="qd-px"><b>{money(q.livePrice, q.currency)}</b><small className={tone(q.liveChangePct)}>{pct(q.liveChangePct)}</small></span>
+                    <IChevron size={14} className="muted" />
+                  </button>
+                </li>
+              ))}
+              {Object.entries(items).filter(([, v]) => v === "loading").map(([s]) => (
+                <li key={s} className="qd-row loading"><b>{ticker(s)}</b><Spinner /></li>
+              ))}
+            </ul>
+            {failed.length > 0 && <p className="hint pad-x">Not enough history yet for {failed.map((s) => ticker(s)).join(", ")}.</p>}
+          </Card>
         </>
       )}
-      <p className="hint">Signals are mechanical rules on past prices, refreshed daily after the US close, not financial advice. Technical signals often fail; size positions so a stop-loss hit is affordable, and check news and fundamentals before buying.</p>
+      <p className="hint">Scores combine trend, momentum, entry timing, relative strength and the 52-week range. Mechanical rules on past prices, not financial advice.</p>
     </section>
   );
 }

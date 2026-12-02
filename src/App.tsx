@@ -90,12 +90,6 @@ export default function App() {
     };
   }, [status?.authenticated, status?.autolockMinutes, lock]);
 
-  // The Quant tab uses its own, more sober "slate" theme.
-  const quantActive = !!status?.authenticated && (route[0] === "quant" || route[0] === "agents");
-  useEffect(() => {
-    document.documentElement.classList.toggle("theme-slate", quantActive);
-  }, [quantActive]);
-
   if (!status) return <div className="boot"><Spinner /></div>;
   if (!status.authenticated) return <Lock status={status} onUnlocked={refreshStatus} />;
 

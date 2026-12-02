@@ -675,7 +675,7 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
   else if (plan.status === "in_zone") { label = "Neutral"; toneV = "flat"; text = `Price is sitting on support, but only ${pos} of ${checklist.length} checks are positive. At most a small starter here; keep the rest for the deeper buy levels${plan.tiers.length > 1 ? ` (${plan.tiers.slice(1).map((t) => fmtNum(t.limit)).join(", ")})` : ""}.`; }
   else { label = "Neutral"; toneV = "flat"; text = `Mixed picture. Limit orders at the support levels (${zoneTxt} first) give a better price if it dips.`; }
 
-  const tail = Math.min(n, 260);
+  const tail = n; // the whole daily history (about 2 years) for the chart
   const sl = <T,>(xs: T[]) => xs.slice(-tail);
   return {
     price, atr: A, atrPct: A / price, asOf: b.t[k], zones, plan,

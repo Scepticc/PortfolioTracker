@@ -3,7 +3,7 @@
 //
 // Safety rules (v4): only cache real, successful responses of the right type. A hashed asset that
 // comes back as an HTML page (e.g. during a deploy) is never stored, and a bad entry is replaced.
-const CACHE = "shell-v5";
+const CACHE = "shell-v6";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/icon.svg", "/manifest.webmanifest"])).catch(() => {}));

@@ -4,7 +4,6 @@ import { api, type Alert } from "../api";
 import { useApp } from "../context";
 import { ago, ticker } from "../format";
 import { alertProgress } from "./Portfolio";
-import { QuantDesk } from "./QuantDesk";
 import { AssetSearch } from "../components/AssetSearch";
 import { AssetIcon, Badge, Card, Empty, ErrorNote, Sheet, Spinner } from "../components/ui";
 import { IAgents, IBell, IPause, IPlay, ISend, ITrash } from "../components/Icons";
@@ -83,7 +82,6 @@ export function Agents({ embedded }: { embedded?: boolean } = {}) {
   return (
     <div className={embedded ? "agents stack" : "page agents"}>
       {!embedded && <header className="page-head"><h1>Agents</h1></header>}
-      {!embedded && <QuantDesk />}
       {!embedded && <div className="section-head agents-sub"><span className="label">PRICE ALERTS & NOTIFICATIONS</span></div>}
       <div className="two-col">
         <div>

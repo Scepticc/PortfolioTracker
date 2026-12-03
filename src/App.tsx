@@ -95,7 +95,9 @@ export default function App() {
 
   const navigate = (p: string) => (location.hash = `/${p}`);
   const [tab, sub, third] = route;
-  const quantSection: QuantSection = tab === "agents" ? "agents" : (QUANT_SECTIONS.find((q) => q.id === sub)?.id ?? "desk");
+  // Old links (#/agents, #/quant/desk, #/quant/analysis/SYM) keep working.
+  const quantSection: QuantSection = tab === "agents" || sub === "agents" ? "agents" : "watchlist";
+  const quantSymbol = sub === "analysis" || sub === "watchlist" ? third : undefined;
   const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" || tab === "goal" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 
   const ctx = {
@@ -146,7 +148,7 @@ export default function App() {
             activeTab === "markets" ? <Markets /> :
             tab === "flow" ? <Flow initial={sub} /> :
             activeTab === "news" ? <News /> :
-            activeTab === "quant" ? <QuantLab section={quantSection} symbol={quantSection === "analysis" ? third : undefined} /> :
+            activeTab === "quant" ? <QuantLab section={quantSection} symbol={quantSymbol} /> :
             activeTab === "account" ? <Account /> :
             tab === "analytics" ? <Analytics /> :
             tab === "plan" ? <Plan /> :

@@ -1,27 +1,24 @@
-// Deep quant analysis of one asset: support/resistance map with historical behaviour,
-// a tiered buy plan that front-runs crowded levels, and every supporting indicator.
+// Deep quant analysis of one asset: data loading, the trade plan helpers and the full
+// "details" section (orders, key levels, checklist, indicators, odds, seasonality).
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../api";
+import { api, type Series } from "../../api";
 import { history } from "../../quant/data";
 import { deepAnalyze, SOURCE_LABEL, type DeepReport, type Zone } from "../../quant/deep";
-import { SRChart, type SRTag, type SRZone } from "../../components/SRChart";
-import { AssetIcon, Card, Empty, ErrorNote, Spinner } from "../../components/ui";
-import { IBell, IDown } from "../../components/Icons";
+import { Card } from "../../components/ui";
 import { useApp } from "../../context";
 import { dateShort, money, ticker } from "../../format";
-import { useDesktop } from "../../hooks";
 import { usePortfolio } from "../Portfolio";
 import { num, pctS, useUniverse } from "./shared";
 
-type Span = "1M" | "6M" | "1Y" | "2Y";
-const SPAN_BARS: Record<Span, number | null> = { "1M": 23, "6M": 128, "1Y": 255, "2Y": null };
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const pc0 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v * 100)}%`);
+export const pc0 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v * 100)}%`);
 
-interface Meta { symbol: string; name: string; currency: string; type: string }
+export interface Meta { symbol: string; name: string; currency: string; type: string }
+export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null }
 
-function useReport(symbol: string | null) {
-  const [state, setState] = useState<{ meta: Meta; r: DeepReport | null } | null>(null);
+/** Load 2 years of daily and all-time weekly prices for one asset and run the deep analysis. */
+export function useReport(symbol: string | null) {
+  const [state, setState] = useState<ReportState | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const { list } = useUniverse();
   useEffect(() => {
@@ -36,49 +33,20 @@ function useReport(symbol: string | null) {
       const benchSym = meta.type === "crypto" ? (symbol === "BTC-USD" ? "^GSPC" : "BTC-USD") : "^GSPC";
       const [d, w, b] = await Promise.all([history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null)]);
       const r = deepAnalyze(d, w, b, benchSym === "^GSPC" ? "S&P 500" : "Bitcoin");
-      if (live) setState({ meta, r });
+      if (live) setState({ meta, r, daily: d, weekly: w });
     }).catch((e) => live && setErr(e));
     return () => { live = false; };
   }, [symbol, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
   return { state, err };
 }
 
-export function Analysis({ symbol }: { symbol?: string }) {
-  const { navigate } = useApp();
-  const { list } = useUniverse();
-  const sym = symbol ?? (list?.find((a) => a.held) ?? list?.[0])?.symbol ?? null;
-  const { state, err } = useReport(sym);
-
-  return (
-    <div className="qa">
-      {list && list.length > 0 && (
-        <div className="qa-picker" role="tablist" aria-label="Asset">
-          {list.map((a) => (
-            <button key={a.symbol} role="tab" aria-selected={a.symbol === sym} className={a.symbol === sym ? "on" : ""} onClick={() => navigate(`quant/analysis/${encodeURIComponent(a.symbol)}`)}>
-              <AssetIcon symbol={a.symbol} size={20} />{ticker(a.symbol).split(".")[0]}
-            </button>
-          ))}
-        </div>
-      )}
-      <ErrorNote error={err} />
-      {list && list.length === 0 && !symbol ? <Empty>Star assets in Markets or add holdings, then pick one here for a full analysis.</Empty>
-        : !state ? <div className="center pad"><Spinner /><p className="muted small">Mapping support and resistance from 2 years of daily and all-time weekly prices…</p></div>
-        : !state.r ? <Empty>Not enough price history for a full analysis (needs about 6 months).</Empty>
-        : <Report meta={state.meta} r={state.r} key={state.meta.symbol} />}
-    </div>
-  );
-}
-
-function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
-  const desktop = useDesktop();
-  const { openTx, bump } = useApp();
+/** Alert-at-buy-levels action and the 1%-risk position size for a plan. */
+export function usePlan(meta: Meta, r: DeepReport) {
+  const { bump } = useApp();
   const { data: pf } = usePortfolio();
   const [note, setNote] = useState<string | null>(null);
-  const [full, setFull] = useState(false);
-  const [span, setSpan] = useState<Span>("6M");
-  const m = (v: number) => money(v, meta.currency);
   const P = r.plan;
-
+  const m = (v: number) => money(v, meta.currency);
   const alertTiers = async () => {
     try {
       for (const [i, t] of P.tiers.entries()) {
@@ -89,8 +57,6 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
       bump();
     } catch (e) { setNote(e instanceof Error ? e.message : "Could not create alerts"); }
   };
-
-  // Position size for 1% portfolio risk.
   const size = useMemo(() => {
     if (!pf || P.avgEntry === null || P.stop === null) return null;
     const totUsd = (pf.totals.total ?? pf.totals.value).usd;
@@ -101,67 +67,15 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
     const units = Math.min(raw, cap);
     return { units, value: units * P.avgEntry, capped: raw > cap, share: (units * P.avgEntry) / (totUsd * toCur) };
   }, [pf, P, meta.currency]);
+  return { alertTiers, size, note };
+}
 
-  const pass = r.checklist.filter((c) => c.ok === true), fail = r.checklist.filter((c) => c.ok === false);
-  const t0 = P.tiers[0], tg = P.targets[0];
-  const n = r.chart.c.length, prevC = r.chart.c[n - 2] ?? r.price, chg = r.price / prevC - 1;
-  const short = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : v >= 10 ? v.toFixed(2) : v.toPrecision(4));
-  const bars = SPAN_BARS[span];
-  const sl = <T,>(xs: T[]) => (bars ? xs.slice(-bars) : xs);
-  const zones: SRZone[] = [
-    ...P.tiers.map((x) => ({ lo: x.zone.lo, hi: x.zone.hi, kind: "support" as const })),
-    ...P.targets.filter((x) => x.zone).map((x) => ({ lo: x.zone!.lo, hi: x.zone!.hi, kind: "resistance" as const })),
-  ];
-  const tags: SRTag[] = [
-    ...P.targets.map((x, i) => ({ price: x.price, label: `R${P.targets.length > 1 ? i + 1 : ""} ${short(x.price)}`, kind: "resistance" as const })),
-    { price: r.price, label: short(r.price), kind: "now" as const },
-    ...P.tiers.filter((x) => !x.now).map((x, i) => ({ price: x.limit, label: `S${i + 1} ${short(x.limit)}`, kind: "support" as const })),
-  ];
-  const tierRange = P.tiers.filter((x) => !x.now).length > 1 ? `S1–S${P.tiers.filter((x) => !x.now).length}` : "the buy level";
+/** Everything behind "Full analysis". */
+export function Details({ meta, r, size }: { meta: Meta; r: DeepReport; size: ReturnType<typeof usePlan>["size"] }) {
+  const m = (v: number) => money(v, meta.currency);
+  const P = r.plan;
   return (
-    <div className="qa-report">
-      <div className="qa-a">
-        <section className="qa-a-chart" aria-label="Price chart">
-          <header className="qa-a-head">
-            <div>
-              <span className="label">{ticker(meta.symbol)} · {meta.name}</span>
-              <div className="qa-a-price"><b>{short(r.price)}</b><span className={chg >= 0 ? "up" : "down"}>{chg >= 0 ? "+" : ""}{(chg * 100).toFixed(2)}%</span></div>
-            </div>
-            <span className={`qa-pill ${r.verdict.tone}`}>{r.verdict.label}</span>
-          </header>
-          <div className="qa-a-spans" role="tablist" aria-label="Chart range">
-            {(Object.keys(SPAN_BARS) as Span[]).map((k) => <button key={k} type="button" role="tab" aria-selected={span === k} className={span === k ? "on" : ""} onClick={() => setSpan(k)}>{k}</button>)}
-          </div>
-          <SRChart t={sl(r.chart.t)} o={sl(r.chart.o)} h={sl(r.chart.h)} l={sl(r.chart.l)} c={sl(r.chart.c)} ma={sl(r.chart.s50)}
-            zones={zones} tags={tags} stop={P.stop} height={desktop ? 560 : 460} fmt={m} axisFmt={short} />
-          <div className="qa-a-legend"><span><i className="sup" />support</span><span><i className="res" />resistance</span><span><i className="ma" />50-day</span><span><i className="stop" />stop</span></div>
-        </section>
-
-        <section className="qa-a-plan" aria-label="Plan">
-          <p className="qa-a-text">{r.verdict.text}</p>
-          {P.status !== "no_support" && (
-            <div className="qa-a-tiles">
-              <div><span className="label">Buy</span><b className="buy">{t0 ? (t0.now ? "Now" : short(t0.limit)) : "—"}</b><small>{t0 && !t0.now ? pctS(t0.limit / r.price - 1) : "in the zone"}</small></div>
-              <div><span className="label">Stop</span><b className="down">{P.stop !== null ? short(P.stop) : "—"}</b><small>{P.stop !== null && P.avgEntry ? pctS(P.stop / P.avgEntry - 1) : ""}</small></div>
-              <div><span className="label">Target</span><b className="up">{tg ? short(tg.price) : "—"}</b><small>{tg && P.avgEntry ? pctS(tg.price / P.avgEntry - 1) : ""}</small></div>
-            </div>
-          )}
-          <ul className="qa-a-why">
-            {pass.slice(0, 2).map((c, i) => <li key={`p${i}`}><b className="up" aria-hidden="true">+</b>{c.text}</li>)}
-            {fail.slice(0, 2).map((c, i) => <li key={`f${i}`}><b className="down" aria-hidden="true">−</b>{c.text}</li>)}
-          </ul>
-          {P.status !== "no_support" && (
-            <div className="qa-a-actions">
-              <button type="button" className="qa-a-primary" onClick={alertTiers} disabled={P.tiers.every((t) => t.now)}><IBell size={15} /> Alert me at {tierRange}</button>
-              <button type="button" className="qa-a-secondary" onClick={() => openTx({ symbol: meta.symbol, type: "buy" })}><IDown size={15} /> Buy</button>
-            </div>
-          )}
-          {note && <p className="small muted">{note}</p>}
-          <button type="button" className="qa-a-link" aria-expanded={full} onClick={() => setFull((f) => !f)}>{full ? "Hide full analysis ‹" : "Full analysis ›"}</button>
-        </section>
-      </div>
-      {full && (
-        <>
+    <>
           <div className="qa-grid">
             <div className="qa-col">
         <Card className="qa-ladder" title="KEY LEVELS">
@@ -274,13 +188,10 @@ function Report({ meta, r }: { meta: Meta; r: DeepReport }) {
           </Card>
         )}
       </div>
-        </>
-      )}
       <p className="hint pad-x">How this works: support and resistance come from swing highs and lows (daily and weekly), the 50/100/200-day and 50/200-week averages, the volume profile, Fibonacci retracements, round numbers, VWAPs and 52-week/all-time extremes. Every zone is replayed against 2 years of prices to see how often it held. Mechanical analysis of past prices, not financial advice.</p>
-    </div>
+    </>
   );
 }
-
 
 function Ladder({ r, fmt }: { r: DeepReport; fmt: (v: number) => string }) {
   const [all, setAll] = useState(false);
@@ -349,3 +260,4 @@ function Seasons({ r }: { r: DeepReport }) {
     </div>
   );
 }
+

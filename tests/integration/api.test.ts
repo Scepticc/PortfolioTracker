@@ -49,7 +49,7 @@ async function signIn() {
 
 beforeAll(async () => {
   proxy = await getPlatformProxy<Env>({ configPath: "wrangler.jsonc", persist: false });
-  env = { ...proxy.env, SETUP_TOKEN, MOCK_PRICES: "1", RP_NAME: "Vantage", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" } as Env;
+  env = { ...proxy.env, SETUP_TOKEN, MOCK_PRICES: "1", RP_NAME: "Meridian", ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: "" } as Env;
   // Apply the initial migration (the Worker adds everything newer by itself).
   const sql = readFileSync("migrations/0001_init.sql", "utf8").replace(/--[^\n]*/g, "");
   for (const stmt of sql.split(";").map((s) => s.trim()).filter(Boolean)) await env.DB.prepare(stmt).run();

@@ -1129,3 +1129,8 @@ td.down .stack-r small { color: var(--down); }
   .quant-lab .ql-tabs { display: none; }
 }
 @media (min-width: 1500px) { .term { grid-template-columns: 300px minmax(0, 1fr); } .tc { grid-template-columns: minmax(0, 1fr) 320px; } }
+.crash { display: grid; gap: 12px; max-width: 560px; margin: 40px auto; padding: 20px; border: 1px solid var(--line-2); border-radius: 16px; background: var(--panel); }
+.crash h2 { font-size: 18px; }
+.crash p { margin: 0; }
+.crash pre { margin: 0; padding: 10px; border-radius: 8px; background: #000; color: #ff8a80; font: 12px var(--mono); white-space: pre-wrap; word-break: break-word; }
+.crash-actions { display: flex; gap: 8px; }

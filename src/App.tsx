@@ -16,6 +16,7 @@ import { Account } from "./screens/Account";
 import { AssetDetail } from "./screens/AssetDetail";
 import { TxSheet } from "./screens/TxSheet";
 import { Spinner } from "./components/ui";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { IChart, IShield, ITarget } from "./components/Icons";
 import { biometricLabel } from "./auth";
 import { useAlerts } from "./hooks";
@@ -112,7 +113,7 @@ export default function App() {
     <Ctx.Provider value={ctx}>
       <div className={`app ${privacy ? "privacy" : ""}`}>
         <nav className="sidebar" aria-label="Main">
-          <div className="brand"><img src="/icon.svg" alt="" width="30" height="30" /><span className="brand-text"><b>Vantage</b><small>See every angle</small></span></div>
+          <div className="brand"><img src="/icon.svg" alt="" width="30" height="30" /><span className="brand-text"><b>Meridian</b><small>Markets, mapped</small></span></div>
           {TABS.map(({ id, label, Icon }) => (
             <a key={id} href={`#/${id}`} className={activeTab === id ? "on" : ""} aria-current={activeTab === id ? "page" : undefined}>
               <Icon size={19} /> {label}
@@ -144,6 +145,7 @@ export default function App() {
           </div>
         </nav>
         <main className="main">
+          <ErrorBoundary where={tab || "portfolio"}>
           {tab === "asset" && sub ? <AssetDetail symbol={sub} key={sub} /> :
             activeTab === "markets" ? <Markets /> :
             tab === "flow" ? <Flow initial={sub} /> :
@@ -153,6 +155,7 @@ export default function App() {
             tab === "analytics" ? <Analytics /> :
             tab === "plan" ? <Plan /> :
             tab === "goal" ? <Goal /> : <Portfolio />}
+          </ErrorBoundary>
         </main>
         <nav className="tabbar" aria-label="Tabs">
           {TABS.map(({ id, label, Icon }) => (

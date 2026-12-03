@@ -24,10 +24,12 @@ const ls = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } },
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* private mode */ } },
 };
-const short = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : v >= 10 ? v.toFixed(2) : v.toPrecision(4));
+const fin = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+const short = (v: number | null | undefined) => (!fin(v) ? "—" : v >= 1000 ? Math.round(v).toLocaleString("en-US") : v >= 10 ? v.toFixed(2) : v.toPrecision(4));
+const chgTxt = (v: number | null | undefined) => (!fin(v) ? "—" : `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`);
 
 function Spark({ c }: { c: number[] }) {
-  const xs = c.slice(-60);
+  const xs = (c ?? []).slice(-60).filter(fin);
   if (xs.length < 2) return <svg width={80} height={28} aria-hidden="true" />;
   const lo = Math.min(...xs), hi = Math.max(...xs);
   const d = xs.map((v, i) => `${i ? "L" : "M"}${((i / (xs.length - 1)) * 80).toFixed(1)} ${(26 - ((v - lo) / (hi - lo || 1)) * 24).toFixed(1)}`).join("");
@@ -36,7 +38,7 @@ function Spark({ c }: { c: number[] }) {
 
 function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useSignals>; current: string | null; compact: boolean }) {
   const { navigate } = useApp();
-  const status = (q: QuantItem) => (q.reasons.find((r) => r.tone === (q.score >= 0 ? "up" : "down")) ?? q.reasons[0])?.text ?? "";
+  const status = (q: QuantItem) => ((q.reasons ?? []).find((r) => r.tone === (q.score >= 0 ? "up" : "down")) ?? q.reasons?.[0])?.text ?? "";
   return (
     <aside className={`tw ${compact ? "compact" : ""}`} aria-label="Watchlist">
       <div className="tw-head">
@@ -50,9 +52,9 @@ function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useSignal
             <button type="button" className={`tw-row ${current === q.symbol ? "on" : ""}`} aria-current={current === q.symbol ? "true" : undefined}
               onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}>
               <span className="tw-sym"><b>{ticker(q.symbol).split(".")[0]}{q.held && <em>held</em>}</b><small>{status(q)}</small></span>
-              {!compact && <Spark c={q.chart.c} />}
-              <span className="tw-px"><b>{short(q.livePrice)}</b><small className={q.liveChangePct >= 0 ? "u" : "d"}>{q.liveChangePct >= 0 ? "+" : ""}{q.liveChangePct.toFixed(2)}%</small></span>
-              <span className={`tw-sig ${SIG_TONE[q.signal]}`}>{q.label}<small>{q.score > 0 ? "+" : ""}{q.score}</small></span>
+              {!compact && <Spark c={q.chart?.c ?? []} />}
+              <span className="tw-px"><b>{short(fin(q.livePrice) ? q.livePrice : q.price)}</b><small className={(q.liveChangePct ?? 0) >= 0 ? "u" : "d"}>{chgTxt(fin(q.liveChangePct) ? q.liveChangePct : q.changePct)}</small></span>
+              <span className={`tw-sig ${SIG_TONE[q.signal] ?? "h"}`}>{q.label}<small>{q.score > 0 ? "+" : ""}{q.score}</small></span>
             </button>
           </li>
         ))}

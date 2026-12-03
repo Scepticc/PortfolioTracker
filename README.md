@@ -1,4 +1,4 @@
-# Vantage
+# Meridian
 
 *See every angle.* A personal portfolio tracker
 

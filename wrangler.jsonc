@@ -22,7 +22,7 @@
   "kv_namespaces": [{ "binding": "CACHE", "id": "8fa96c0be6484bd3854580a7597b5e4e" }],
   "triggers": { "crons": ["*/5 * * * *"] },
   "vars": {
-    "RP_NAME": "Vantage",
+    "RP_NAME": "Meridian",
     // Set these two to enable Cloudflare Access JWT verification inside the Worker (defense in depth).
     "ACCESS_TEAM_DOMAIN": "",
     "ACCESS_AUD": "",

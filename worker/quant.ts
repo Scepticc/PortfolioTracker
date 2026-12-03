@@ -103,7 +103,8 @@ async function analyzeOne(env: Env, x: { symbol: string; name: string; type: str
   const [r, quotes] = await Promise.all([analyze(env, x.symbol, x.name, x.type, x.currency), getQuotes(env, [x.symbol])]);
   if (!r) return null;
   const q = quotes[x.symbol];
-  return { ...r, watched: x.watched, held: x.held, livePrice: q?.price ?? r.price, liveChangePct: q?.changePct ?? r.changePct };
+  const ok = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
+  return { ...r, watched: x.watched, held: x.held, livePrice: ok(q?.price) ? q!.price : r.price, liveChangePct: ok(q?.changePct) ? q!.changePct : ok(r.changePct) ? r.changePct : 0 };
 }
 
 /**

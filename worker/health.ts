@@ -120,6 +120,14 @@ health.get("/", async (c) => {
   });
 });
 
+/** A crash in the app (from the error boundary), so it shows up under Data health. */
+health.post("/client-error", async (c) => {
+  const b = await c.req.json<{ message?: string; where?: string }>().catch(() => ({} as { message?: string; where?: string }));
+  const msg = `${String(b.where ?? "app").slice(0, 40)}: ${String(b.message ?? "unknown error").slice(0, 240)}`;
+  await recordError(c.env, "app", msg);
+  return c.json({ ok: true });
+});
+
 health.post("/clear", async (c) => {
   await c.env.DB.prepare("UPDATE health SET err_count = 0, last_err = NULL, err_msg = NULL").run();
   return c.json({ ok: true });

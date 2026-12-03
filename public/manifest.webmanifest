@@ -1,7 +1,7 @@
 {
-  "name": "Vantage",
-  "short_name": "Vantage",
-  "description": "Vantage: see every angle of your stocks, ETFs and crypto",
+  "name": "Meridian",
+  "short_name": "Meridian",
+  "description": "Meridian: your stocks, ETFs and crypto, mapped",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

@@ -3,7 +3,7 @@
 //
 // Safety rules (v4): only cache real, successful responses of the right type. A hashed asset that
 // comes back as an HTML page (e.g. during a deploy) is never stored, and a bad entry is replaced.
-const CACHE = "shell-v4";
+const CACHE = "shell-v5";
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(["/icon.svg", "/manifest.webmanifest"])).catch(() => {}));
@@ -55,7 +55,7 @@ self.addEventListener("fetch", (e) => {
 
 // ---- Push notifications (agent alerts) ----
 self.addEventListener("push", (e) => {
-  let msg = { title: "Vantage", body: "", url: "/" };
+  let msg = { title: "Meridian", body: "", url: "/" };
   try { msg = { ...msg, ...e.data.json() }; } catch { /* plain or empty payload */ }
   e.waitUntil(self.registration.showNotification(msg.title, {
     body: msg.body,

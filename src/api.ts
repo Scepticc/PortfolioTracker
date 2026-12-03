@@ -178,6 +178,7 @@ export const api = {
   quantSettings: (b: { includeHeld?: boolean; notify?: boolean }) => req<{ includeHeld: boolean; notify: boolean }>("/quant/settings", { method: "PUT", json: b }),
   health: () => req<HealthReport>("/health"),
   clearHealth: () => req("/health/clear", { method: "POST", json: {} }),
+  reportError: (message: string, where: string) => req("/health/client-error", { method: "POST", json: { message, where } }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
   settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),

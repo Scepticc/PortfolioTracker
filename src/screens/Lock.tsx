@@ -99,7 +99,7 @@ function Login({ status, onUnlocked }: { status: Status; onUnlocked: (known?: St
   return (
     <>
       <div className="lock-copy">
-        <h1>Vantage is locked</h1>
+        <h1>Meridian is locked</h1>
         <p className="muted">Your balances stay hidden until you unlock.</p>
       </div>
       <div className="lock-actions">
@@ -147,7 +147,7 @@ function Setup({ onDone }: { onDone: () => Promise<void> }) {
         setTotp(await req("/auth/setup/start", { method: "POST", json: { token: f.token, name: f.name, password: f.password } }));
         setStep(2);
       })}>
-        <h1>Set up Vantage</h1>
+        <h1>Set up Meridian</h1>
         <p className="muted">One-time setup. Only you will be able to sign in afterwards.</p>
         <input placeholder="Setup token (from your Cloudflare secret)" value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} autoComplete="off" required />
         <input placeholder="Your name" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} autoComplete="name" required />

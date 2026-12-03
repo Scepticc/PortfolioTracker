@@ -63,7 +63,7 @@ export interface AssetDetail {
 }
 export interface Status {
   setupDone: boolean; authenticated: boolean; locked?: boolean; pin?: boolean; pinLength?: number; totp?: boolean; name?: string; passkeys: number;
-  currency?: "EUR" | "USD"; autolockMinutes?: number; memberSince?: number;
+  currency?: "EUR" | "USD"; autolockMinutes?: number; memberSince?: number; theme?: "black" | "meridian";
 }
 export interface FlowData {
   symbol: string; mid: number; time: number; bids: [number, number][]; asks: [number, number][];
@@ -181,7 +181,7 @@ export const api = {
   reportError: (message: string, where: string) => req("/health/client-error", { method: "POST", json: { message, where } }),
   analytics: (r: Range) => req<Analytics>(`/analytics?range=${r}`),
   flow: (s: string) => req<FlowData>(`/flow/${encodeURIComponent(s)}`),
-  settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string }) => req("/auth/me/settings", { method: "PATCH", json: s }),
+  settings: (s: { currency?: "EUR" | "USD"; autolockMinutes?: number; name?: string; theme?: "black" | "meridian" }) => req("/auth/me/settings", { method: "PATCH", json: s }),
   passkeys: () => req<{ id: string; name: string; created_at: number; last_used_at: number | null }[]>("/auth/me/passkeys"),
   deletePasskey: (id: string) => req(`/auth/me/passkeys/${encodeURIComponent(id)}`, { method: "DELETE" }),
   sessions: () => req<{ id: string; created_at: number; last_seen_at: number; method: string; ip: string; user_agent: string; current: boolean }[]>("/auth/me/sessions"),

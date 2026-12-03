@@ -321,7 +321,7 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
             <path d={linePath(calc.st.line.map((v, i) => (calc.st.up[i] ? v : null)), vFrom, vTo, x, y)} stroke="#26A69A" strokeWidth={1.5} fill="none" />
             <path d={linePath(calc.st.line.map((v, i) => (calc.st.up[i] ? null : v)), vFrom, vTo, x, y)} stroke="#EF5350" strokeWidth={1.5} fill="none" /></>}
           <path d={wicks} stroke="#9598A1" strokeWidth={1} fill="none" />
-          <path d={up} fill={C.bg} stroke={C.candle} strokeWidth={1} />
+          <path d={up} style={{ fill: "var(--tv-bg, #0B0C0E)" }} stroke={C.candle} strokeWidth={1} />
           <path d={down} fill={C.candle} />
           {ind.plan && lines.map((l) => (
             <g key={l.label}>

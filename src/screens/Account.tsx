@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { api, type HealthReport, type Tx } from "../api";
 import { useApp } from "../context";
+import { applyTheme } from "../theme";
 import { ago, dateTime, money, qty, ticker } from "../format";
 import { biometricLabel, defaultPasskeyName, passkeysSupported, registerPasskey } from "../auth";
 import { Card, ErrorNote, Segmented, Sheet, Spinner } from "../components/ui";
@@ -86,6 +87,16 @@ export function Account() {
           <BackupCard />
           <Card title="DISPLAY">
             <ul className="list">
+              <Row icon={<IGrid size={16} />} label="Theme">
+                <div className="theme-pick" role="radiogroup" aria-label="Colour theme">
+                  {([["black", "Black", "linear-gradient(135deg,#000 0 50%,#1c1c1e 50%)"], ["meridian", "Meridian", "linear-gradient(135deg,#0F3D2E 0 50%,#7CE3B0 50%)"]] as const).map(([v, label, bg]) => (
+                    <button key={v} type="button" role="radio" aria-checked={(status.theme ?? "black") === v} className={(status.theme ?? "black") === v ? "on" : ""}
+                      onClick={() => { applyTheme(v); api.settings({ theme: v }).then(() => refreshStatus()).catch(() => {}); }}>
+                      <i style={{ background: bg }} />{label}
+                    </button>
+                  ))}
+                </div>
+              </Row>
               <Row icon={<ICurrency size={16} />} label="Currency">
                 <Segmented size="sm" value={currency} onChange={setCurrency} options={[{ value: "EUR", label: "EUR €" }, { value: "USD", label: "USD $" }]} />
               </Row>

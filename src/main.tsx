@@ -1,3 +1,5 @@
+// Paint the saved colour theme before React starts (also on the lock screen).
+try { const t = localStorage.getItem("theme"); if (t === "meridian") document.documentElement.dataset.theme = t; } catch { /* storage blocked */ }
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";

@@ -191,6 +191,7 @@ async function statusPayload(c: C) {
     name: ok ? user!.name : undefined,
     passkeys: pk?.n ?? 0,
     currency: ok ? user!.currency : undefined,
+    theme: ok ? ((user as { theme?: string }).theme ?? "black") : undefined,
     autolockMinutes: ok ? user!.autolock_minutes : undefined,
     memberSince: ok ? user!.created_at : undefined,
   };
@@ -375,15 +376,16 @@ auth.post("/logout", async (c) => {
 });
 
 auth.patch("/me/settings", async (c) => {
-  const { currency, autolockMinutes, name } = await c.req.json<{ currency?: string; autolockMinutes?: number; name?: string }>();
+  const { currency, autolockMinutes, name, theme } = await c.req.json<{ currency?: string; autolockMinutes?: number; name?: string; theme?: string }>();
+  if (theme !== undefined && !["black", "meridian"].includes(theme)) return c.json({ error: "Bad theme" }, 400);
   if (currency && !["EUR", "USD"].includes(currency)) return c.json({ error: "Bad currency" }, 400);
   if (autolockMinutes !== undefined && (!Number.isInteger(autolockMinutes) || autolockMinutes < -1 || autolockMinutes > 60)) {
     return c.json({ error: "Auto-lock must be -1 (on close), 0 (never) or 1–60 minutes" }, 400);
   }
   if (name !== undefined && (!name.trim() || name.length > 60)) return c.json({ error: "Bad name" }, 400);
   await c.env.DB.prepare(
-    "UPDATE users SET currency = COALESCE(?, currency), autolock_minutes = COALESCE(?, autolock_minutes), name = COALESCE(?, name) WHERE id = 1",
-  ).bind(currency ?? null, autolockMinutes ?? null, name?.trim() ?? null).run();
+    "UPDATE users SET currency = COALESCE(?, currency), autolock_minutes = COALESCE(?, autolock_minutes), name = COALESCE(?, name), theme = COALESCE(?, theme) WHERE id = 1",
+  ).bind(currency ?? null, autolockMinutes ?? null, name?.trim() ?? null, theme ?? null).run();
   return c.json({ ok: true });
 });
 

@@ -17,6 +17,7 @@ import { AssetDetail } from "./screens/AssetDetail";
 import { TxSheet } from "./screens/TxSheet";
 import { Spinner } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { applyTheme } from "./theme";
 import { IChart, IShield, ITarget } from "./components/Icons";
 import { biometricLabel } from "./auth";
 import { useAlerts } from "./hooks";
@@ -90,6 +91,13 @@ export default function App() {
       clearInterval(id);
     };
   }, [status?.authenticated, status?.autolockMinutes, lock]);
+
+  // Colour theme follows the account setting (cached locally so the lock screen matches).
+  const theme = status?.theme;
+  useEffect(() => {
+    if (!theme) return;
+    applyTheme(theme);
+  }, [theme]);
 
   if (!status) return <div className="boot"><Spinner /></div>;
   if (!status.authenticated) return <Lock status={status} onUnlocked={refreshStatus} />;

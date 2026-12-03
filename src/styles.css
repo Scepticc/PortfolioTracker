@@ -1134,3 +1134,39 @@ td.down .stack-r small { color: var(--down); }
 .crash p { margin: 0; }
 .crash pre { margin: 0; padding: 10px; border-radius: 8px; background: #000; color: #ff8a80; font: 12px var(--mono); white-space: pre-wrap; word-break: break-word; }
 .crash-actions { display: flex; gap: 8px; }
+
+/* ---------------- Meridian theme (logo colours: deep green + mint) ---------------- */
+:root[data-theme="meridian"] {
+  --bg: #06130E; --panel: #0B1D16; --panel-2: #10271E; --line: #183429; --line-2: #224436;
+  --text: #EAF5EF; --muted: #9DB8AC; --dim: #7F9C90; --up: #7CE3B0; --down: #FF7A6B; --warn: #F2C14E; --info: #9DB8AC;
+  --accent: #7CE3B0;
+  color-scheme: dark;
+}
+[data-theme="meridian"] body, [data-theme="meridian"] .app { background: var(--bg); }
+[data-theme="meridian"] .sidebar { background: #04100B; border-right-color: var(--line); }
+[data-theme="meridian"] .sidebar a.on { background: #12302A; box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme="meridian"] .tabbar { background: rgba(6, 19, 14, 0.86); }
+[data-theme="meridian"] .tabbar a.on .tab-icon { background: #15382C; color: var(--accent); }
+[data-theme="meridian"] .tabbar a.on { color: var(--accent); }
+[data-theme="meridian"] .seg button.on { background: #1A3F32; color: var(--text); }
+[data-theme="meridian"] .primary { background: var(--accent); color: #06221A; }
+[data-theme="meridian"] .chip { background: #ffffff0d; }
+[data-theme="meridian"] input:focus, [data-theme="meridian"] select:focus { border-color: var(--accent); }
+[data-theme="meridian"] :focus-visible { outline-color: var(--accent); }
+[data-theme="meridian"] .crash pre { background: #04100B; }
+[data-theme="meridian"] .goal-bar i, [data-theme="meridian"] .qd-blocks i { background: #17352A; }
+[data-theme="meridian"] .goal-bar i.on { background: var(--accent); }
+[data-theme="meridian"] .goal-hero { border-left-color: var(--accent); }
+[data-theme="meridian"] .quant-lab { --tv-bg: #06130E; --tv-line: #183429; --tv-row: #10271E; --tv-text: #D5E8DE; --tv-muted: #9DB8AC; --tv-up: #7CE3B0; --tv-down: #FF7A6B; }
+[data-theme="meridian"] .tw-row.on { background: #10271E; box-shadow: inset 2px 0 0 var(--accent); }
+[data-theme="meridian"] .tc-tf, [data-theme="meridian"] .pc-btn { background: #0E2219; }
+[data-theme="meridian"] .tc-tf button.on { background: #1A3F32; }
+[data-theme="meridian"] .pc-menu { background: #0B1D16; border-color: #224436; }
+[data-theme="meridian"] .tp-primary { background: var(--accent); color: #06221A; }
+[data-theme="meridian"] .sig-tag.sig-strong, [data-theme="meridian"] .tw-sig.sb { background: var(--accent); border-color: var(--accent); color: #06221A; }
+.theme-pick { display: flex; gap: 8px; }
+.theme-pick button { display: grid; justify-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line-2); font-size: 12px; color: var(--muted); min-width: 92px; }
+.theme-pick button.on { border-color: var(--accent, var(--text)); color: var(--text); }
+.theme-pick i { width: 56px; height: 34px; border-radius: 8px; display: block; }
+[data-theme="meridian"] .icon-btn.solid { background: var(--accent); border-color: var(--accent); color: #06221A; }
+[data-theme="meridian"] .range-full, [data-theme="meridian"] .mini-agent { background: var(--bg); }

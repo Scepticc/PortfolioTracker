@@ -12,6 +12,9 @@ async function upgrade(env: Env) {
   // v2: broker per transaction + the cash amount a transaction moved (so edits/deletes can undo it).
   if (!has.has("broker")) stmts.push(env.DB.prepare("ALTER TABLE transactions ADD COLUMN broker TEXT"));
   if (!has.has("cash_applied")) stmts.push(env.DB.prepare("ALTER TABLE transactions ADD COLUMN cash_applied REAL NOT NULL DEFAULT 0"));
+  // v3: app colour theme ("black" or "meridian").
+  const ucols = await env.DB.prepare("PRAGMA table_info(users)").all<{ name: string }>();
+  if (ucols.results.length && !ucols.results.some((c) => c.name === "theme")) stmts.push(env.DB.prepare("ALTER TABLE users ADD COLUMN theme TEXT NOT NULL DEFAULT 'black'"));
   // v2: uninvested cash per broker and currency.
   stmts.push(env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS cash_accounts (

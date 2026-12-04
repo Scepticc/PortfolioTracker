@@ -1,4 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
+import { LockBackground } from "../components/LockBackground";
 import qrcode from "qrcode-generator";
 import { api, ApiError, req, type Status } from "../api";
 import { PinPad } from "../components/PinPad";
@@ -35,6 +36,7 @@ function niceError(e: unknown) {
 export function Lock({ status, onUnlocked }: { status: Status; onUnlocked: (known?: Status) => Promise<void> }) {
   return (
     <div className="lock">
+      <LockBackground />
       <div className={`lock-inner ${status.setupDone ? "is-login" : ""}`}>
         <div className="lock-logo"><img src="/icon.svg" alt="" width="64" height="64" /></div>
         {status.setupDone ? <Login key={`${status.locked}-${status.pin}`} status={status} onUnlocked={onUnlocked} /> : <Setup onDone={onUnlocked} />}

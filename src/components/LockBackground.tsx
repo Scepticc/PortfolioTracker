@@ -1,5 +1,5 @@
 // Animated background for the lock / sign-in screens: slowly drifting colour fields and a
-// price chart that flows continuously to the left while its head glides to the next price.
+// price line that flows continuously to the left while its head glides to the next price.
 // Drawn straight into the SVG each frame (no React re-renders). Purely decorative: the prices
 // are simulated. Pauses when the page is hidden and stands still with "Reduce Motion" on.
 import { useEffect, useRef } from "react";
@@ -22,7 +22,6 @@ const y = (p: number) => TOP + (1 - (p - LO) / (HI - LO)) * (BOT - TOP);
 export function LockBackground() {
   const line = useRef<SVGPathElement>(null), area = useRef<SVGPathElement>(null);
   const dash = useRef<SVGLineElement>(null), halo = useRef<SVGCircleElement>(null), dot = useRef<SVGCircleElement>(null);
-  const tag = useRef<SVGRectElement>(null), label = useRef<SVGTextElement>(null);
 
   useEffect(() => {
     const walk = makeWalk(Date.now() % 100000);
@@ -46,8 +45,6 @@ export function LockBackground() {
       area.current?.setAttribute("d", `${d}L${HEAD_X} ${H}L${(-phase * step).toFixed(1)} ${H}Z`);
       dash.current?.setAttribute("y1", hy.toFixed(1)); dash.current?.setAttribute("y2", hy.toFixed(1));
       halo.current?.setAttribute("cy", hy.toFixed(1)); dot.current?.setAttribute("cy", hy.toFixed(1));
-      tag.current?.setAttribute("y", (hy - 12).toFixed(1));
-      if (label.current) { label.current.setAttribute("y", (hy + 5).toFixed(1)); label.current.textContent = Math.round(head).toLocaleString("en-US"); }
     };
 
     const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
@@ -84,8 +81,6 @@ export function LockBackground() {
         <line ref={dash} x1={0} x2={W} stroke="#7CE3B0" strokeOpacity={0.35} strokeDasharray="3 5" />
         <circle ref={halo} cx={HEAD_X} r={12} fill="#7CE3B0" fillOpacity={0.25} className="lock-pulse" />
         <circle ref={dot} cx={HEAD_X} r={4.5} fill="#7CE3B0" />
-        <rect ref={tag} x={HEAD_X + 18} width={84} height={24} rx={5} fill="#7CE3B0" fillOpacity={0.9} />
-        <text ref={label} x={HEAD_X + 60} textAnchor="middle" fontSize={13} fontWeight={600} fill="#06221A" />
       </svg>
       <div className="lock-tint" />
     </div>

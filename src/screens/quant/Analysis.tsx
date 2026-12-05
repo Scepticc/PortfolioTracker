@@ -16,27 +16,55 @@ export const pc0 = (v: number | null | undefined) => (v === null || v === undefi
 export interface Meta { symbol: string; name: string; currency: string; type: string }
 export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null }
 
-/** Load 2 years of daily and all-time weekly prices for one asset and run the deep analysis. */
+const DAY = 86_400_000;
+
+/**
+ * Put the live price into a cached history: update today's (or this week's) last bar, or add
+ * a new bar when the history ends before the quote. Histories are cached for hours on the
+ * server, so without this the chart and plan would lag the price shown elsewhere.
+ */
+export function withLivePrice(s: Series, price: number | null | undefined, time: number | null | undefined, barMs: number): Series {
+  if (typeof price !== "number" || !Number.isFinite(price) || price <= 0 || !s.c.length) return s;
+  const n = s.c.length, t = typeof time === "number" && Number.isFinite(time) ? time : Date.now();
+  const o = s.o ?? s.c, h = s.h ?? s.c, l = s.l ?? s.c, v = s.v ?? s.c.map(() => 0);
+  if (t < s.t[n - 1]) return s; // quote older than the history: keep the history
+  if (t - s.t[n - 1] < barMs) {
+    return { ...s, c: [...s.c.slice(0, -1), price], o: [...o], h: [...h.slice(0, -1), Math.max(h[n - 1], price)], l: [...l.slice(0, -1), Math.min(l[n - 1], price)], v: [...v] };
+  }
+  return { ...s, t: [...s.t, t], o: [...o, s.c[n - 1]], h: [...h, Math.max(s.c[n - 1], price)], l: [...l, Math.min(s.c[n - 1], price)], c: [...s.c, price], v: [...v, 0] };
+}
+
+/** Load 2 years of daily and all-time weekly prices plus the live quote, and run the deep analysis. The live price refreshes every minute. */
 export function useReport(symbol: string | null) {
   const [state, setState] = useState<ReportState | null>(null);
   const [err, setErr] = useState<unknown>(null);
+  const [tick, setTick] = useState(0);
   const { list } = useUniverse();
   useEffect(() => {
     if (!symbol) return;
+    const id = setInterval(() => { if (!document.hidden) setTick((x) => x + 1); }, 60_000);
+    return () => clearInterval(id);
+  }, [symbol]);
+  useEffect(() => { setState(null); setErr(null); }, [symbol]);
+  useEffect(() => {
+    if (!symbol) return;
     let live = true;
-    setState(null); setErr(null);
     const known = list?.find((a) => a.symbol === symbol);
-    const metaP: Promise<Meta> = known
-      ? Promise.resolve({ symbol, name: known.name, currency: known.currency, type: known.type })
-      : api.asset(symbol).then((d) => ({ symbol, name: d.quote.name, currency: d.quote.currency, type: d.quote.type }));
-    metaP.then(async (meta) => {
+    api.asset(symbol).catch(() => null).then(async (detail) => {
+      const q = detail?.quote;
+      if (!known && !q) throw new Error(`Could not load ${symbol}`);
+      const meta: Meta = known
+        ? { symbol, name: known.name, currency: known.currency, type: known.type }
+        : { symbol, name: q!.name, currency: q!.currency, type: q!.type };
       const benchSym = meta.type === "crypto" ? (symbol === "BTC-USD" ? "^GSPC" : "BTC-USD") : "^GSPC";
-      const [d, w, b] = await Promise.all([history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null)]);
+      const [d0, w0, b] = await Promise.all([history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null)]);
+      const d = withLivePrice(d0, q?.price, q?.time, DAY);
+      const w = w0 ? withLivePrice(w0, q?.price, q?.time, 7 * DAY) : null;
       const r = deepAnalyze(d, w, b, benchSym === "^GSPC" ? "S&P 500" : "Bitcoin");
       if (live) setState({ meta, r, daily: d, weekly: w });
     }).catch((e) => live && setErr(e));
     return () => { live = false; };
-  }, [symbol, !!list]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbol, !!list, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return { state, err };
 }
 

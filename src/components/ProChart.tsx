@@ -97,7 +97,18 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
     el.addEventListener("wheel", h, { passive: false });
     return () => el.removeEventListener("wheel", h);
   }, [ref]);
-  useEffect(() => { setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) }); }, [n, tfMs]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new timeframe or asset resets the view; a live-price refresh that adds one bar only
+  // slides it along, so the user's zoom and scroll stay where they were.
+  const seen = useRef({ n, tfMs, t0: bars.t[0] });
+  useEffect(() => {
+    const p = seen.current;
+    seen.current = { n, tfMs, t0: bars.t[0] };
+    if (p.tfMs === tfMs && p.t0 === bars.t[0] && n - p.n >= 0 && n - p.n <= 2) {
+      if (n !== p.n) setView((v) => ({ ...v, end: v.end + (n - p.n) }));
+      return;
+    }
+    setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) });
+  }, [n, tfMs, bars.t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Indicators over the full series (cheap: a few thousand points at most).
   const calc = useMemo(() => {

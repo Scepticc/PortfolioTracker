@@ -220,11 +220,12 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const pointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
     const rect = ref.current!.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
-    if (kind === "down") { drag.current = { x: e.clientX, end }; (e.target as Element).setPointerCapture?.(e.pointerId); }
+    if (kind === "down") { drag.current = { x: e.clientX, end }; try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone (touch ended) */ } }
     if (kind === "up") drag.current = null;
     if (kind === "move" && drag.current && e.buttons) {
-      const dx = e.clientX - drag.current.x;
-      setView((v) => ({ ...v, end: drag.current!.end - Math.round(dx / step) }));
+      // Read the drag start now: the state update runs later, after a touch may have ended.
+      const startEnd = drag.current.end, dx = e.clientX - drag.current.x;
+      setView((v) => ({ ...v, end: startEnd - Math.round(dx / step) }));
     }
     const i = Math.floor(px / step) + first;
     setHover(px < PW ? { i, y: py } : null);
@@ -277,7 +278,8 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
 
       <div ref={ref} className="pc-area"
         onPointerDown={(e) => pointer(e, "down")} onPointerMove={(e) => pointer(e, "move")} onPointerUp={(e) => pointer(e, "up")}
-        onPointerLeave={() => { setHover(null); drag.current = null; }}>
+        onPointerLeave={() => { setHover(null); drag.current = null; }}
+        onPointerCancel={() => { setHover(null); drag.current = null; }}>
         <div className="pc-legend">
           <span className="pc-ohlc">
             O <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.o[at])}</b> H <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.h[at])}</b> L <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.l[at])}</b> C <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.c[at])}</b>

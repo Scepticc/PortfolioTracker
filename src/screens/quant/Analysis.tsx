@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Series } from "../../api";
 import { history } from "../../quant/data";
-import { deepAnalyze, SOURCE_LABEL, type DeepReport, type Zone } from "../../quant/deep";
+import { deepAnalyze, SOURCE_LABEL, WEIGHT_LABEL, type DeepReport, type Zone } from "../../quant/deep";
 import { Card } from "../../components/ui";
 import { useApp } from "../../context";
 import { dateShort, money, ticker } from "../../format";
@@ -143,10 +143,19 @@ export function Details({ meta, r, size }: { meta: Meta; r: DeepReport; size: Re
               {P.breakout && <p className="qa-alt small"><b>Breakout alternative:</b> buy-stop at {m(P.breakout.trigger)}. {P.breakout.why}.</p>}
             </>
           )}
-        </Card>        <Card className="qa-check" title={`CHECKLIST · ${r.checklist.filter((c) => c.ok).length} / ${r.checklist.length}`}>
-          <ul className="qa-checklist">
-            {r.checklist.map((c, i) => <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "bad" : "na"}><span>{c.ok === true ? "PASS" : c.ok === false ? "FAIL" : "N/A"}</span>{c.text}</li>)}
-          </ul>
+        </Card>        <Card className="qa-check" title={`CHECKLIST · SCORE ${r.verdict.score > 0 ? "+" : ""}${r.verdict.score}`}>
+          {([3, 2, 1] as const).map((w) => {
+            const items = r.checklist.filter((c) => c.weight === w);
+            if (!items.length) return null;
+            return (
+              <div key={w} className="qa-cgroup">
+                <div className="qa-cgroup-h"><span>{WEIGHT_LABEL[w]}</span><span className="mono">{items.filter((c) => c.ok).length}/{items.length} · counts {w}×</span></div>
+                <ul className="qa-checklist">
+                  {items.map((c, i) => <li key={i} className={c.ok === true ? "ok" : c.ok === false ? "bad" : "na"}><span>{c.ok === true ? "PASS" : c.ok === false ? "FAIL" : "N/A"}</span>{c.text}</li>)}
+                </ul>
+              </div>
+            );
+          })}
         </Card>
             </div>
           </div>

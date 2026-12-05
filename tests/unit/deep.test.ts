@@ -78,6 +78,11 @@ describe("support/resistance map and plan", () => {
   });
   it("produces the full report", () => {
     expect(r.checklist.length).toBeGreaterThan(8);
+    // Most important checks first, and the weighted score stays within ±100.
+    const w = r.checklist.map((c) => c.weight);
+    expect(w).toEqual([...w].sort((a, b) => b - a));
+    expect(r.checklist.filter((c) => c.weight === 3).length).toBe(4);
+    expect(Math.abs(r.verdict.score)).toBeLessThanOrEqual(100);
     expect(r.volatility.move20[0]).toBeLessThan(0);
     expect(r.volatility.move20[1]).toBeGreaterThan(0);
     expect(r.analog === null || r.analog.n > 0).toBe(true);

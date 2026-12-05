@@ -125,7 +125,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
     return { e50, s200, rs };
   }, [bars, n]);
   const t0 = P.tiers[0], tg = P.targets[0];
-  const checksOk = r.checklist.filter((c) => c.ok).length;
+  const keys = r.checklist.filter((c) => c.weight === 3), keysOk = keys.filter((c) => c.ok).length;
 
   return (
     <>
@@ -148,7 +148,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
       <aside className="tp" aria-label="Trade plan">
         <div className="tp-sig">
           <span className="label">Signal</span>
-          <div><b className={`tp-word ${r.verdict.tone}`}>{r.verdict.label}</b><span className="mono muted">{checksOk}/{r.checklist.length} checks</span></div>
+          <div><b className={`tp-word ${r.verdict.tone}`}>{r.verdict.label}</b><span className="mono muted">{keysOk}/{keys.length} key checks</span></div>
           <p>{r.verdict.text}</p>
         </div>
         {P.status !== "no_support" && (

@@ -529,7 +529,9 @@ function seasonality(wk: Bars | null): Season[] {
 }
 
 // ---------------------------------------------------------------- full report
-export interface Check { ok: boolean | null; text: string }
+/** weight 3 = key (decides the trade), 2 = supporting evidence, 1 = minor timing hint. */
+export interface Check { ok: boolean | null; text: string; weight: 1 | 2 | 3 }
+export const WEIGHT_LABEL: Record<Check["weight"], string> = { 3: "Key", 2: "Supporting", 1: "Minor" };
 export interface DeepReport {
   price: number; atr: number; atrPct: number; asOf: number;
   zones: Zone[]; plan: Plan;
@@ -649,30 +651,34 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
   // Checklist & verdict
   const t0 = plan.tiers[0];
   const checklist: Check[] = [
-    { ok: trend === "up" ? true : trend === "down" ? false : null, text: tText },
-    { ok: s200[k] === null ? null : price > s200[k]!, text: s200[k] === null ? "Not enough history for the 200-day average" : price > s200[k]! ? "Above the 200-day average (long-term buyers in control)" : "Below the 200-day average (long-term sellers in control)" },
-    { ok: ad.adx[k] === null ? null : ad.adx[k]! >= 20 ? (ad.pdi[k]! > ad.mdi[k]!) : null, text: ad.adx[k] === null ? "Trend strength unknown" : `Trend strength (ADX) ${ad.adx[k]!.toFixed(0)}: ${ad.adx[k]! < 20 ? "weak, range-bound" : ad.adx[k]! < 25 ? "developing" : ad.adx[k]! < 40 ? "trending" : "very strong"}, ${ad.pdi[k]! > ad.mdi[k]! ? "buyers" : "sellers"} dominate` },
-    { ok: t0 ? t0.zone.strength >= 55 : false, text: t0 ? `Nearest buy zone ${fmtNum(t0.zone.lo)}–${fmtNum(t0.zone.hi)} has strength ${t0.zone.strength}/100 (${t0.zone.sources.length} methods agree)` : "No solid support below the price" },
-    { ok: t0 ? (price - t0.limit) / A <= 1.5 : false, text: t0 ? (t0.now ? "Price is in the buy zone right now" : `Price is ${((price / t0.limit - 1) * 100).toFixed(1)}% (${((price - t0.limit) / A).toFixed(1)} ATR) above the first buy level`) : "—" },
-    { ok: r[k] === null ? null : r[k]! < 65, text: r[k] === null ? "RSI unknown" : r[k]! >= 70 ? `RSI ${r[k]!.toFixed(0)}: overbought, chasing is risky` : r[k]! <= 30 ? `RSI ${r[k]!.toFixed(0)}: oversold, bounces are likely but trend is weak` : `RSI ${r[k]!.toFixed(0)}: not stretched` },
-    { ok: divs.some((d) => d.kind === "bullish") ? true : divs.some((d) => d.kind === "bearish") ? false : null, text: divs[0]?.text ?? "No RSI divergence" },
-    { ok: candles.some((c) => c.bull && c.atZone) ? true : candles.some((c) => !c.bull && c.atZone) ? false : null, text: candles.find((c) => c.atZone) ? `${candles.find((c) => c.atZone)!.name} at a key level` : "No reversal candle at a key level in the last 5 days" },
-    { ok: volume.obvTrend === "accumulation" ? true : volume.obvTrend === "distribution" ? false : null, text: !has ? "No volume data" : volume.obvTrend === "accumulation" ? "Volume shows accumulation (more volume on up days)" : volume.obvTrend === "distribution" ? "Volume shows distribution (more volume on down days)" : "Volume is neutral" },
-    { ok: analog ? analog.h20.med > analog.base20.med && analog.h20.win >= 0.5 : null, text: analog ? `In ${analog.n} similar past setups price was up ${Math.round(analog.h20.win * 100)}% of the time after 20 days (median ${(analog.h20.med * 100).toFixed(1)}%)` : "Not enough history for similar-setup statistics" },
-    { ok: plan.targets[0] ? plan.targets[0].rr >= 2 : null, text: plan.targets[0] ? `Reward/risk to the first target: ${plan.targets[0].rr.toFixed(1)}×${plan.targets[0].rr >= 2 ? "" : " (below the 2× rule of thumb)"}` : "No target" },
+    { ok: trend === "up" ? true : trend === "down" ? false : null, text: tText, weight: 3 },
+    { ok: s200[k] === null ? null : price > s200[k]!, text: s200[k] === null ? "Not enough history for the 200-day average" : price > s200[k]! ? "Above the 200-day average (long-term buyers in control)" : "Below the 200-day average (long-term sellers in control)", weight: 2 },
+    { ok: ad.adx[k] === null ? null : ad.adx[k]! >= 20 ? (ad.pdi[k]! > ad.mdi[k]!) : null, text: ad.adx[k] === null ? "Trend strength unknown" : `Trend strength (ADX) ${ad.adx[k]!.toFixed(0)}: ${ad.adx[k]! < 20 ? "weak, range-bound" : ad.adx[k]! < 25 ? "developing" : ad.adx[k]! < 40 ? "trending" : "very strong"}, ${ad.pdi[k]! > ad.mdi[k]! ? "buyers" : "sellers"} dominate`, weight: 2 },
+    { ok: t0 ? t0.zone.strength >= 55 : false, text: t0 ? `Nearest buy zone ${fmtNum(t0.zone.lo)}–${fmtNum(t0.zone.hi)} has strength ${t0.zone.strength}/100 (${t0.zone.sources.length} methods agree)` : "No solid support below the price", weight: 3 },
+    { ok: t0 ? (price - t0.limit) / A <= 1.5 : false, text: t0 ? (t0.now ? "Price is in the buy zone right now" : `Price is ${((price / t0.limit - 1) * 100).toFixed(1)}% (${((price - t0.limit) / A).toFixed(1)} ATR) above the first buy level`) : "—", weight: 3 },
+    { ok: r[k] === null ? null : r[k]! < 65, text: r[k] === null ? "RSI unknown" : r[k]! >= 70 ? `RSI ${r[k]!.toFixed(0)}: overbought, chasing is risky` : r[k]! <= 30 ? `RSI ${r[k]!.toFixed(0)}: oversold, bounces are likely but trend is weak` : `RSI ${r[k]!.toFixed(0)}: not stretched`, weight: 1 },
+    { ok: divs.some((d) => d.kind === "bullish") ? true : divs.some((d) => d.kind === "bearish") ? false : null, text: divs[0]?.text ?? "No RSI divergence", weight: 1 },
+    { ok: candles.some((c) => c.bull && c.atZone) ? true : candles.some((c) => !c.bull && c.atZone) ? false : null, text: candles.find((c) => c.atZone) ? `${candles.find((c) => c.atZone)!.name} at a key level` : "No reversal candle at a key level in the last 5 days", weight: 1 },
+    { ok: volume.obvTrend === "accumulation" ? true : volume.obvTrend === "distribution" ? false : null, text: !has ? "No volume data" : volume.obvTrend === "accumulation" ? "Volume shows accumulation (more volume on up days)" : volume.obvTrend === "distribution" ? "Volume shows distribution (more volume on down days)" : "Volume is neutral", weight: 2 },
+    { ok: analog ? analog.h20.med > analog.base20.med && analog.h20.win >= 0.5 : null, text: analog ? `In ${analog.n} similar past setups price was up ${Math.round(analog.h20.win * 100)}% of the time after 20 days (median ${(analog.h20.med * 100).toFixed(1)}%)` : "Not enough history for similar-setup statistics", weight: 2 },
+    { ok: plan.targets[0] ? plan.targets[0].rr >= 2 : null, text: plan.targets[0] ? `Reward/risk to the first target: ${plan.targets[0].rr.toFixed(1)}×${plan.targets[0].rr >= 2 ? "" : " (below the 2× rule of thumb)"}` : "No target", weight: 3 },
   ];
-  if (rs) checklist.push({ ok: rs.d3m === null ? null : rs.d3m > 0, text: rs.d3m === null ? "Relative strength unknown" : `${rs.d3m > 0 ? "Outperformed" : "Underperformed"} the ${rs.bench} by ${Math.abs(rs.d3m * 100).toFixed(1)} pts over 3 months` });
-  const pos = checklist.filter((c) => c.ok === true).length, neg = checklist.filter((c) => c.ok === false).length;
-  const score = Math.round((100 * (pos - neg)) / checklist.length);
+  if (rs) checklist.push({ ok: rs.d3m === null ? null : rs.d3m > 0, text: rs.d3m === null ? "Relative strength unknown" : `${rs.d3m > 0 ? "Outperformed" : "Underperformed"} ${/^(S&P|Nasdaq)/.test(rs.bench) ? "the " : ""}${rs.bench} by ${Math.abs(rs.d3m * 100).toFixed(1)} pts over 3 months`, weight: 2 });
+  // Most important first; the score weighs each check by importance, so a strong support line
+  // and a sound reward/risk count three times as much as a single candle pattern.
+  checklist.sort((a, b2) => b2.weight - a.weight);
+  const keys = checklist.filter((c) => c.weight === 3), keyPos = keys.filter((c) => c.ok === true).length;
+  const wSum = checklist.reduce((a, c) => a + c.weight, 0);
+  const score = Math.round((100 * checklist.reduce((a, c) => a + (c.ok === true ? c.weight : c.ok === false ? -c.weight : 0), 0)) / wSum);
   let label: string, toneV: "up" | "flat" | "down", text: string;
   const zoneTxt = t0 ? `${fmtNum(t0.limit)}` : "";
   if (plan.status === "no_support") { label = "No setup"; toneV = "down"; text = "There is no reliable support below the price to lean on. Wait for a base to form."; }
   else if (trend === "down" && score < 10) { label = "Avoid for now"; toneV = "down"; text = `Downtrend. Catching a falling knife is risky; only the deeper zones${plan.tiers.length > 1 ? ` (from ${fmtNum(last(plan.tiers).limit)})` : ""} are worth a small starter.`; }
-  else if (plan.status === "in_zone" && score >= 15) { label = "Buy zone: active"; toneV = "up"; text = `Price is sitting on support with ${pos} of ${checklist.length} checks positive. This is where the plan says to buy, with the stop below ${fmtNum(plan.stop!)}.`; }
+  else if (plan.status === "in_zone" && score >= 15) { label = "Buy zone: active"; toneV = "up"; text = `Price is sitting on support with ${keyPos} of ${keys.length} key checks positive. This is where the plan says to buy, with the stop below ${fmtNum(plan.stop!)}.`; }
   else if (plan.status === "near" && score >= 15) { label = "Get ready"; toneV = "up"; text = `Close to the first buy level (${zoneTxt}). Place the limit orders and let price come to you.`; }
   else if (score >= 25) { label = "Buy the dip"; toneV = "up"; text = `Good setup, but price is extended. Wait for a pullback to ${zoneTxt} instead of chasing.`; }
-  else if (score <= -25) { label = "Weak"; toneV = "down"; text = "More checks are negative than positive. If you buy, use only the deepest zone and a small size."; }
-  else if (plan.status === "in_zone") { label = "Neutral"; toneV = "flat"; text = `Price is sitting on support, but only ${pos} of ${checklist.length} checks are positive. At most a small starter here; keep the rest for the deeper buy levels${plan.tiers.length > 1 ? ` (${plan.tiers.slice(1).map((t) => fmtNum(t.limit)).join(", ")})` : ""}.`; }
+  else if (score <= -25) { label = "Weak"; toneV = "down"; text = "The important checks are mostly negative. If you buy, use only the deepest zone and a small size."; }
+  else if (plan.status === "in_zone") { label = "Neutral"; toneV = "flat"; text = `Price is sitting on support, but only ${keyPos} of ${keys.length} key checks are positive. At most a small starter here; keep the rest for the deeper buy levels${plan.tiers.length > 1 ? ` (${plan.tiers.slice(1).map((t) => fmtNum(t.limit)).join(", ")})` : ""}.`; }
   else { label = "Neutral"; toneV = "flat"; text = `Mixed picture. Limit orders at the support levels (${zoneTxt} first) give a better price if it dips.`; }
 
   const tail = n; // the whole daily history (about 2 years) for the chart

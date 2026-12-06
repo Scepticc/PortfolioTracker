@@ -1092,6 +1092,7 @@ td.down .stack-r small { color: var(--down); }
 .pc-ov button { pointer-events: auto; color: #6A6D78; font-size: 13px; line-height: 1; padding: 2px 4px; }
 .pc-ov button:hover { color: #F0F3FA; }
 .pc-area.manual { touch-action: none; }
+.pc-xaxis { cursor: ew-resize; touch-action: none; padding-bottom: 6px; }
 .pc-yaxis { position: absolute; top: 0; z-index: 2; cursor: ns-resize; touch-action: none; }
 .pc-auto { position: absolute; right: 8px; z-index: 4; font: 600 11px var(--mono); color: #F0F3FA; background: #2962FF; border: 0; border-radius: 5px; padding: 4px 8px; min-height: 22px; }
 .pc-last { position: absolute; right: 0; width: 64px; display: grid; justify-items: center; padding: 2px 0; color: #fff; font: 600 11px var(--mono); pointer-events: none; z-index: 3; }

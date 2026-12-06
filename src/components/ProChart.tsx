@@ -93,6 +93,8 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const [yr, setYr] = useState<{ lo: number; hi: number } | null>(null);
   const axisDrag = useRef<{ y: number; lo: number; hi: number } | null>(null);
   const lastTap = useRef(0);
+  const timeDrag = useRef<{ x: number; count: number } | null>(null);
+  const lastTimeTap = useRef(0);
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
   useEffect(() => {
     const el = ref.current;
@@ -235,6 +237,24 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const zoom = (f: number) => setView((v) => ({ count: Math.round(Math.max(20, Math.min(n + 40, v.count * f))), end: v.end }));
   const reset = () => { setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) }); setYr(null); };
   const plotH = mainBot - mainTop;
+  // Time axis: drag right to widen the candles (fewer, bigger), left to fit more in; the
+  // newest candle stays put. Double-tap returns to the default width.
+  const timePointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
+    e.stopPropagation();
+    if (kind === "down") {
+      const now = Date.now();
+      if (now - lastTimeTap.current < 300) { setView((v) => ({ ...v, count: defCount })); timeDrag.current = null; lastTimeTap.current = 0; return; }
+      lastTimeTap.current = now;
+      timeDrag.current = { x: e.clientX, count };
+      try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* touch already ended */ }
+      return;
+    }
+    if (kind === "up") { timeDrag.current = null; return; }
+    const t = timeDrag.current;
+    if (!t || !e.buttons) return;
+    const nc = Math.round(Math.max(20, Math.min(n + 40, t.count * Math.exp(-((e.clientX - t.x) / PW) * 2.2))));
+    setView((v) => (v.count === nc ? v : { ...v, count: nc }));
+  };
   // Price axis: drag up to stretch prices (see finer steps, e.g. 60.00–61.00), drag down to
   // squeeze them; double-tap returns to auto-fit. Same as TradingView's price scale.
   const axisPointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
@@ -389,10 +409,14 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
 
         {panes.map((k) => <Pane key={k} k={k} calc={calc} from={vFrom} to={vTo} x={x} PW={PW} W={W} H={paneH} at={at} hoverX={hi_ !== null ? x(hi_) : null} bw={bw} onClose={() => onToggle(k)} />)}
 
+        <div className="pc-xaxis" aria-label="Time scale: drag left or right to change candle width, double-tap to reset"
+          onPointerDown={(e) => timePointer(e, "down")} onPointerMove={(e) => timePointer(e, "move")} onPointerUp={(e) => timePointer(e, "up")}
+          onPointerCancel={() => { timeDrag.current = null; }}>
         <svg width={W} height={22} className="pc-svg pc-time" aria-hidden="true">
           {tLabels.map((t) => <text key={t.x} x={t.x} y={15} textAnchor="middle" className={t.year ? "pc-axis yr" : "pc-axis"}>{t.label}</text>)}
           {hi_ !== null && <g><rect x={x(hi_) - 44} y={1} width={88} height={18} rx={3} fill="#2A2E39" /><text x={x(hi_)} y={14} textAnchor="middle" className="pc-axis hl">{new Date(bars.t[hi_] ?? bars.t[n - 1]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" })}</text></g>}
         </svg>
+        </div>
       </div>
     </div>
   );

@@ -88,7 +88,11 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const [view, setView] = useState({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) });
   const [hover, setHover] = useState<{ i: number; y: number } | null>(null);
   const [menu, setMenu] = useState(false);
-  const drag = useRef<{ x: number; end: number } | null>(null);
+  const drag = useRef<{ x: number; end: number; y: number; lo: number; hi: number; manual: boolean } | null>(null);
+  // Manual price scale (null = auto-fit to the visible candles), set by dragging the price axis.
+  const [yr, setYr] = useState<{ lo: number; hi: number } | null>(null);
+  const axisDrag = useRef<{ y: number; lo: number; hi: number } | null>(null);
+  const lastTap = useRef(0);
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
   useEffect(() => {
     const el = ref.current;
@@ -108,6 +112,7 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
       return;
     }
     setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) });
+    setYr(null);
   }, [n, tfMs, bars.t]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Indicators over the full series (cheap: a few thousand points at most).
@@ -138,6 +143,7 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   if (ind.zones) zones.forEach((z) => { consider(z.lo); consider(z.hi); });
   for (const [on, arr] of [[ind.ema50, calc.ema50], [ind.sma100, calc.sma100], [ind.sma200, calc.sma200]] as const) if (on) for (let i = vFrom; i <= vTo; i += 3) consider(arr[i]);
   const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
+  if (yr) { lo = yr.lo; hi = yr.hi; }
   const mainTop = 8, volH = ind.volume ? mainHeight * 0.2 : 0;
   const mainBot = mainHeight - 6;
   const y = (v: number) => mainTop + (1 - (v - lo) / (hi - lo)) * (mainBot - mainTop);
@@ -227,16 +233,38 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   };
   wheelRef.current = onWheel;
   const zoom = (f: number) => setView((v) => ({ count: Math.round(Math.max(20, Math.min(n + 40, v.count * f))), end: v.end }));
-  const reset = () => setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) });
+  const reset = () => { setView({ count: defCount, end: n - 1 + Math.round(defCount * 0.12) }); setYr(null); };
+  const plotH = mainBot - mainTop;
+  // Price axis: drag up to stretch prices (see finer steps, e.g. 60.00–61.00), drag down to
+  // squeeze them; double-tap returns to auto-fit. Same as TradingView's price scale.
+  const axisPointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
+    e.stopPropagation();
+    if (kind === "down") {
+      const now = Date.now();
+      if (now - lastTap.current < 300) { setYr(null); axisDrag.current = null; lastTap.current = 0; return; }
+      lastTap.current = now;
+      axisDrag.current = { y: e.clientY, lo, hi };
+      try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* touch already ended */ }
+      return;
+    }
+    if (kind === "up") { axisDrag.current = null; return; }
+    const a = axisDrag.current;
+    if (!a || !e.buttons) return;
+    const f = Math.exp(((e.clientY - a.y) / plotH) * 2.2);
+    const mid = (a.lo + a.hi) / 2, half = Math.max((a.hi - a.lo) / 2 * f, Math.abs(mid) * 1e-5 || 1e-9);
+    setYr({ lo: mid - half, hi: mid + half });
+  };
   const pointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
     const rect = ref.current!.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
-    if (kind === "down") { drag.current = { x: e.clientX, end }; try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone (touch ended) */ } }
+    if (kind === "down") { drag.current = { x: e.clientX, end, y: e.clientY, lo, hi, manual: !!yr }; try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone (touch ended) */ } }
     if (kind === "up") drag.current = null;
     if (kind === "move" && drag.current && e.buttons) {
       // Read the drag start now: the state update runs later, after a touch may have ended.
-      const startEnd = drag.current.end, dx = e.clientX - drag.current.x;
+      const d = drag.current, startEnd = d.end, dx = e.clientX - d.x;
       setView((v) => ({ ...v, end: startEnd - Math.round(dx / step) }));
+      // With a manual price scale the chart also moves up and down with your finger.
+      if (d.manual) { const shift = ((e.clientY - d.y) / plotH) * (d.hi - d.lo); setYr({ lo: d.lo + shift, hi: d.hi + shift }); }
     }
     const i = Math.floor(px / step) + first;
     setHover(px < PW ? { i, y: py } : null);
@@ -287,7 +315,7 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
         )}
       </div>
 
-      <div ref={ref} className="pc-area"
+      <div ref={ref} className={yr ? "pc-area manual" : "pc-area"}
         onPointerDown={(e) => pointer(e, "down")} onPointerMove={(e) => pointer(e, "move")} onPointerUp={(e) => pointer(e, "up")}
         onPointerLeave={() => { setHover(null); drag.current = null; }}
         onPointerCancel={() => { setHover(null); drag.current = null; }}>
@@ -350,6 +378,10 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
           <line x1={PW} x2={PW} y1={0} y2={mainHeight} stroke={C.grid} />
           {pTicks.map((v) => <text key={`t${v}`} x={PW + 8} y={y(v) + 4} className="pc-axis">{axisFmt(v)}</text>)}
         </svg>
+        <div className="pc-yaxis" style={{ left: PW, width: W - PW, height: mainHeight }} aria-label="Price scale: drag up or down to scale, double-tap for auto"
+          onPointerDown={(e) => axisPointer(e, "down")} onPointerMove={(e) => axisPointer(e, "move")} onPointerUp={(e) => axisPointer(e, "up")}
+          onPointerCancel={() => { axisDrag.current = null; }} />
+        {yr && <button type="button" className="pc-auto" style={{ top: mainHeight - 26 }} onClick={() => setYr(null)} onPointerDown={(e) => e.stopPropagation()}>Auto</button>}
         <div className="pc-last" style={{ top: y(last) - 10, background: lastUp ? C.up : C.down }}>
           <b>{axisFmt(last)}</b>{countdown && <small>{countdown}</small>}
         </div>

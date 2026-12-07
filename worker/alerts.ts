@@ -57,7 +57,7 @@ export async function evaluateAlerts(env: Env) {
       const body = `Now ${q.price.toFixed(2)} ${q.currency} (${q.changePct >= 0 ? "+" : ""}${q.changePct.toFixed(2)}% today)${a.note ? ` · ${a.note}` : ""}`;
       await Promise.all([
         notify(env, `🔔 ${describe(a)}\n${body}`),
-        pushAll(env, { title: `${describe(a)}`, body, url: `/#/asset/${encodeURIComponent(a.symbol)}`, tag: `alert-${a.id}` }).catch((e) => console.warn("push failed", e)),
+        pushAll(env, { title: `${describe(a)}`, body, url: a.note?.startsWith("Plan ·") ? `/#/quant/analysis/${encodeURIComponent(a.symbol)}` : `/#/asset/${encodeURIComponent(a.symbol)}`, tag: `alert-${a.id}` }).catch((e) => console.warn("push failed", e)),
       ]);
       stmts.push(env.DB.prepare("UPDATE alerts SET status = ?, triggered_at = ?, last_price = ? WHERE id = ?")
         .bind(a.repeat ? "watching" : "triggered", now, q.price, a.id));

@@ -3,7 +3,7 @@ export type Money = { usd: number; eur: number };
 export type AssetType = "stock" | "etf" | "crypto";
 export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "ALL";
 /** Internal-only longer window used as indicator warm-up. */
-export type FetchRange = Range | "2Y";
+export type FetchRange = Range | "2Y" | "H1";
 export type TxType = "buy" | "sell" | "transfer_in" | "transfer_out";
 
 export interface Quote {
@@ -56,6 +56,21 @@ export interface Alert {
   quant?: { score: number; label: string; signal: QuantSignal; asOf: number } | null;
   threshold: number; note: string | null; status: "watching" | "triggered" | "paused"; repeat: number;
   last_price: number | null; triggered_at: number | null; created_at: number; text: string; quote: Quote | null;
+}
+export interface PerpData {
+  coin: string; price: number; maxLeverage: number; funding: number; funding7d: number | null;
+  openInterest: number; openInterestUsd: number; dayVolumeUsd: number; premium: number | null;
+  walls: { bid: { price: number; usd: number } | null; ask: { price: number; usd: number } | null };
+  liq: {
+    bins: { lo: number; hi: number; long: number; short: number }[];
+    longBelow: { price: number; lo: number; hi: number; share: number; dist: number } | null;
+    shortAbove: { price: number; lo: number; hi: number; share: number; dist: number } | null;
+  };
+  asOf: number;
+}
+export interface SignalLogRow {
+  at: number; from_label: string | null; label: string; tone: "up" | "flat" | "down"; score: number;
+  price: number; b1: number | null; stop: number | null; t1: number | null;
 }
 export interface AssetDetail {
   quote: Quote; rate: { usd: number; eur: number }; transactions: Tx[]; watched: boolean; alerts: Alert[];
@@ -162,6 +177,8 @@ export const api = {
     req("/alerts", { method: "POST", json: a }),
   setAlert: (id: number, status: "watching" | "paused") => req(`/alerts/${id}`, { method: "PATCH", json: { status } }),
   deleteAlert: (id: number) => req(`/alerts/${id}`, { method: "DELETE" }),
+  perp: (s: string) => req<PerpData>(`/quant/perp/${encodeURIComponent(s)}`),
+  signalLog: (s: string) => req<{ state: { label: string; tone: string; at: number; pending: string | null } | null; log: SignalLogRow[] }>(`/quant/signals/${encodeURIComponent(s)}`),
   box3: () => req<{ years: Box3Year[] }>("/plan/box3"),
   targets: () => req<Targets>("/plan/targets"),
   saveTargets: (t: Targets) => req("/plan/targets", { method: "PUT", json: t }),

@@ -1,8 +1,11 @@
 // Deep quant analysis of one asset: data loading, the trade plan helpers and the full
 // "details" section (orders, key levels, checklist, indicators, odds, seasonality).
 import { useEffect, useMemo, useState } from "react";
-import { api, type Series } from "../../api";
+import { api, type Alert, type Series, type SignalLogRow } from "../../api";
 import { history } from "../../quant/data";
+import { withLivePrice } from "../../quant/live";
+import { trackRecord, type TrackRecord } from "../../quant/record";
+export { withLivePrice };
 import { deepAnalyze, SOURCE_LABEL, WEIGHT_LABEL, type DeepReport, type Zone } from "../../quant/deep";
 import { Card } from "../../components/ui";
 import { useApp } from "../../context";
@@ -14,25 +17,10 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const pc0 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v * 100)}%`);
 
 export interface Meta { symbol: string; name: string; currency: string; type: string }
-export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null }
+export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null; live: { price: number; time: number } | null; bench: Series | null; benchName: string }
 
 const DAY = 86_400_000;
 
-/**
- * Put the live price into a cached history: update today's (or this week's) last bar, or add
- * a new bar when the history ends before the quote. Histories are cached for hours on the
- * server, so without this the chart and plan would lag the price shown elsewhere.
- */
-export function withLivePrice(s: Series, price: number | null | undefined, time: number | null | undefined, barMs: number): Series {
-  if (typeof price !== "number" || !Number.isFinite(price) || price <= 0 || !s.c.length) return s;
-  const n = s.c.length, t = typeof time === "number" && Number.isFinite(time) ? time : Date.now();
-  const o = s.o ?? s.c, h = s.h ?? s.c, l = s.l ?? s.c, v = s.v ?? s.c.map(() => 0);
-  if (t < s.t[n - 1]) return s; // quote older than the history: keep the history
-  if (t - s.t[n - 1] < barMs) {
-    return { ...s, c: [...s.c.slice(0, -1), price], o: [...o], h: [...h.slice(0, -1), Math.max(h[n - 1], price)], l: [...l.slice(0, -1), Math.min(l[n - 1], price)], v: [...v] };
-  }
-  return { ...s, t: [...s.t, t], o: [...o, s.c[n - 1]], h: [...h, Math.max(s.c[n - 1], price)], l: [...l, Math.min(s.c[n - 1], price)], c: [...s.c, price], v: [...v, 0] };
-}
 
 /** Load 2 years of daily and all-time weekly prices plus the live quote, and run the deep analysis. The live price refreshes every minute. */
 export function useReport(symbol: string | null) {
@@ -60,30 +48,89 @@ export function useReport(symbol: string | null) {
       const [d0, w0, b] = await Promise.all([history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null)]);
       const d = withLivePrice(d0, q?.price, q?.time, DAY);
       const w = w0 ? withLivePrice(w0, q?.price, q?.time, 7 * DAY) : null;
-      const r = deepAnalyze(d, w, b, benchSym === "^GSPC" ? "S&P 500" : "Bitcoin");
-      if (live) setState({ meta, r, daily: d, weekly: w });
+      const benchName = benchSym === "^GSPC" ? "S&P 500" : "Bitcoin";
+      const r = deepAnalyze(d, w, b, benchName);
+      const lq = q && Number.isFinite(q.price) && q.price > 0 ? { price: q.price, time: q.time ?? Date.now() } : null;
+      if (live) setState({ meta, r, daily: d, weekly: w, live: lq, bench: b, benchName });
     }).catch((e) => live && setErr(e));
     return () => { live = false; };
   }, [symbol, !!list, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return { state, err };
 }
 
-/** Alert-at-buy-levels action and the 1%-risk position size for a plan. */
+const records = new Map<string, TrackRecord | null>();
+/**
+ * The replayed track record of the signal for this asset (computed once per asset per day,
+ * in small chunks so the app stays responsive), plus the live log of signal changes that the
+ * background watcher recorded.
+ */
+export function useTrackRecord(state: ReportState | null) {
+  const [rec, setRec] = useState<TrackRecord | null | undefined>(undefined);
+  const [log, setLog] = useState<SignalLogRow[] | null>(null);
+  const sym = state?.meta.symbol, day = state ? Math.floor(state.daily.t[state.daily.t.length - 1] / DAY) : 0;
+  useEffect(() => {
+    if (!state || !sym) return;
+    const key = `${sym}|${day}`;
+    if (records.has(key)) { setRec(records.get(key)!); return; }
+    setRec(undefined);
+    const ac = new AbortController();
+    trackRecord(state.daily, state.weekly, state.bench, state.benchName, { signal: ac.signal })
+      .then((r) => { if (ac.signal.aborted) return; records.set(key, r); setRec(r); })
+      .catch(() => { if (!ac.signal.aborted) setRec(null); });
+    return () => ac.abort();
+  }, [sym, day]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!sym) return;
+    let live = true;
+    api.signalLog(sym).then((x) => live && setLog(x.log)).catch(() => live && setLog([]));
+    return () => { live = false; };
+  }, [sym]);
+  return { rec, log };
+}
+
+/** A price level from the plan that can carry an alert (buy levels, stop, first target). */
+export interface PlanLevel { key: string; label: string; price: number; condition: "above" | "below" }
+
+/** Level alerts for the plan, the 1%-risk position size, and alert toggles. */
 export function usePlan(meta: Meta, r: DeepReport) {
   const { bump } = useApp();
   const { data: pf } = usePortfolio();
   const [note, setNote] = useState<string | null>(null);
+  const [alerts, setAlerts] = useState<Alert[] | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const P = r.plan;
-  const m = (v: number) => money(v, meta.currency);
-  const alertTiers = async () => {
+  const levels = useMemo<PlanLevel[]>(() => [
+    ...P.tiers.filter((t) => !t.now).map((t, i) => ({ key: `B${i + 1}`, label: `Buy ${i + 1}`, price: t.limit, condition: "below" as const })),
+    ...(P.stop !== null ? [{ key: "SL", label: "Stop", price: P.stop, condition: "below" as const }] : []),
+    ...(P.targets[0] ? [{ key: "T1", label: "Target 1", price: P.targets[0].price, condition: "above" as const }] : []),
+  ], [P]);
+  const reload = () => api.alerts()
+    .then((a) => setAlerts(a.alerts.filter((x) => x.symbol === meta.symbol && (x.condition === "above" || x.condition === "below"))))
+    .catch(() => setAlerts([]));
+  useEffect(() => { reload(); }, [meta.symbol]); // eslint-disable-line react-hooks/exhaustive-deps
+  // An alert "belongs" to a level when it watches the same direction within 1.5% of it
+  // (the plan levels move a little from day to day).
+  const alertFor = (lv: PlanLevel) => alerts?.find((a) => a.status === "watching" && a.condition === lv.condition && Math.abs(a.threshold / lv.price - 1) < 0.015) ?? null;
+  const add = (lv: PlanLevel) => api.addAlert({ symbol: meta.symbol, condition: lv.condition, threshold: Number(lv.price.toPrecision(6)), note: `Plan · ${lv.key} ${lv.label}` });
+  const toggle = async (lv: PlanLevel) => {
+    setBusy(lv.key);
     try {
-      for (const [i, t] of P.tiers.entries()) {
-        if (t.now) continue;
-        await api.addAlert({ symbol: meta.symbol, condition: "below", threshold: Number(t.limit.toPrecision(6)), note: `Buy ${i + 1} of ${P.tiers.length}: support ${m(t.zone.lo)}–${m(t.zone.hi)}, ${Math.round(t.weight * 100)}% of the position` });
-      }
-      setNote(`Done: you'll get a push when ${ticker(meta.symbol)} reaches each buy level.`);
-      bump();
+      const a = alertFor(lv);
+      if (a) { await api.deleteAlert(a.id); setNote(`Alert at ${lv.label.toLowerCase()} removed.`); }
+      else { await add(lv); setNote(`You'll get a push when ${ticker(meta.symbol)} ${lv.condition === "below" ? "drops to" : "rises to"} ${money(lv.price, meta.currency)}.`); }
+      await reload(); bump();
+    } catch (e) { setNote(e instanceof Error ? e.message : "Could not update the alert"); }
+    setBusy(null);
+  };
+  const alertTiers = async () => {
+    setBusy("all");
+    try {
+      const todo = levels.filter((lv) => lv.key.startsWith("B") && !alertFor(lv));
+      for (const lv of todo) await add(lv);
+      setNote(todo.length ? `Done: you'll get a push when ${ticker(meta.symbol)} reaches each buy level.` : "All buy levels already have an alert.");
+      await reload(); bump();
     } catch (e) { setNote(e instanceof Error ? e.message : "Could not create alerts"); }
+    setBusy(null);
   };
   const size = useMemo(() => {
     if (!pf || P.avgEntry === null || P.stop === null) return null;
@@ -95,15 +142,86 @@ export function usePlan(meta: Meta, r: DeepReport) {
     const units = Math.min(raw, cap);
     return { units, value: units * P.avgEntry, capped: raw > cap, share: (units * P.avgEntry) / (totUsd * toCur) };
   }, [pf, P, meta.currency]);
-  return { alertTiers, size, note };
+  return { alertTiers, size, note, levels, alertFor, toggle, busy, alerts };
+}
+
+type Rec = ReturnType<typeof useTrackRecord>;
+const months = (a: number, b: number) => Math.max(1, Math.round((b - a) / (30.4 * DAY)));
+
+/** One line for the plan panel: how this signal did on this asset in the past. */
+export function TrackLine({ sym, rec }: { sym: string; rec: Rec["rec"] }) {
+  if (rec === undefined) return <p className="tp-track muted">Checking how past signals on {ticker(sym)} worked out…</p>;
+  if (!rec) return <p className="tp-track muted">Not enough history yet for a track record.</p>;
+  const b = rec.buy;
+  if (!b.n) return <p className="tp-track muted">No buy signals on {ticker(sym)} in the last {months(rec.from, rec.to)} months.</p>;
+  const good = b.up !== null && rec.all.up !== null && b.up > rec.all.up;
+  return (
+    <p className="tp-track">
+      <span className="label">Track record</span>
+      Buy signals on {ticker(sym)}: <b className={good ? "u" : "d"}>{Math.round((b.up ?? 0) * b.n)} of {b.n}</b> higher after {rec.horizon} days
+      {b.med !== null && <> · median <b className={b.med >= 0 ? "u" : "d"}>{pctS(b.med)}</b></>}
+      <span className="muted"> (all days: {pc0(rec.all.up)})</span>
+    </p>
+  );
+}
+
+/** Full track record: replayed signals, their outcomes and the live log of changes. */
+export function TrackCard({ meta, rec, log }: { meta: Meta; rec: Rec["rec"]; log: Rec["log"] }) {
+  const m = (v: number) => (v >= 1000 ? Math.round(v).toLocaleString("en-US") : money(v, meta.currency));
+  const row = (label: string, b: TrackRecord["buy"]) => (
+    <tr><td>{label}</td><td>{b.n}</td><td>{pc0(b.up)}</td><td className={b.med === null ? "" : b.med >= 0 ? "u" : "d"}>{pctS(b.med)}</td><td>{pc0(b.hitTarget)}</td></tr>
+  );
+  return (
+    <Card className="qa-track" title="TRACK RECORD">
+      {rec === undefined ? <p className="muted small">Replaying past signals…</p> : !rec ? <p className="muted small">Not enough history yet (needs about 14 months).</p> : (
+        <>
+          <p className="hint">The signal replayed over the last {months(rec.from, rec.to)} months, each time using only the prices known on that day. A signal counts once, when it starts.</p>
+          <table className="qa-ttable">
+            <thead><tr><th /><th>Signals</th><th>Higher after {rec.horizon}d</th><th>Median</th><th>Target before stop</th></tr></thead>
+            <tbody>
+              {row("Buy signals", rec.buy)}
+              {row("Avoid / weak", rec.avoid)}
+              <tr className="muted"><td>Any day</td><td>{rec.all.n}</td><td>{pc0(rec.all.up)}</td><td>{pctS(rec.all.med)}</td><td>—</td></tr>
+            </tbody>
+          </table>
+          {rec.events.length > 0 && (
+            <ul className="qa-events">
+              {rec.events.slice(0, 8).map((e) => (
+                <li key={e.t}>
+                  <span className="mono muted nowrap">{new Date(e.t).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit" })}</span>
+                  <b className={e.tone === "up" ? "u" : "d"}>{e.label}</b>
+                  <span className="mono">{m(e.price)}</span>
+                  <span className={`mono ${e.fwd === null ? "muted" : e.fwd >= 0 ? "u" : "d"}`}>{e.fwd === null ? "running" : pctS(e.fwd)}</span>
+                  <span className="muted small">{e.hit === "target" ? "hit target" : e.hit === "stop" ? "hit stop" : e.hit === "open" ? "open" : ""}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <div className="qa-live">
+        <span className="label">Live log</span>
+        {log === null ? <p className="muted small">Loading…</p> : !log.length
+          ? <p className="muted small">The background watcher checks this asset every 20–60 minutes and logs each signal change here. You get a push when it changes (at most once a day).</p>
+          : <ul className="qa-events">{log.slice(0, 10).map((x) => (
+              <li key={x.at}>
+                <span className="mono muted nowrap">{dateShort(x.at)}</span>
+                <b className={x.tone === "up" ? "u" : x.tone === "down" ? "d" : ""}>{x.from_label ? `${x.from_label} → ${x.label}` : `${x.label} (start)`}</b>
+                <span className="mono">{m(x.price)}</span>
+              </li>
+            ))}</ul>}
+      </div>
+    </Card>
+  );
 }
 
 /** Everything behind "Full analysis". */
-export function Details({ meta, r, size }: { meta: Meta; r: DeepReport; size: ReturnType<typeof usePlan>["size"] }) {
+export function Details({ meta, r, size, track }: { meta: Meta; r: DeepReport; size: ReturnType<typeof usePlan>["size"]; track?: Rec }) {
   const m = (v: number) => money(v, meta.currency);
   const P = r.plan;
   return (
     <>
+      {track && <TrackCard meta={meta} rec={track.rec} log={track.log} />}
           <div className="qa-grid">
             <div className="qa-col">
         <Card className="qa-ladder" title="KEY LEVELS">

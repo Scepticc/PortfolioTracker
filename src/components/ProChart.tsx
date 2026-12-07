@@ -6,7 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEven
 import { adx, atr, bollinger, ema, fibLevels, ichimoku, macd, obv, rsi, sma, stochastic, supertrend, volMa, vwap, type Bars, type Num } from "../quant/ta";
 
 export type IndKey =
-  | "ema20" | "ema50" | "sma100" | "sma200" | "bb" | "ichimoku" | "vwap" | "supertrend" | "zones" | "fib" | "plan" | "volume"
+  | "ema20" | "ema50" | "sma100" | "sma200" | "bb" | "ichimoku" | "vwap" | "supertrend" | "zones" | "fib" | "plan" | "liq" | "volume"
   | "rsi" | "macd" | "stoch" | "adx" | "atr" | "obv";
 
 export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Levels" | "Panes"; color: string; hint: string }[] = [
@@ -21,6 +21,7 @@ export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Leve
   { key: "volume", label: "Volume", group: "Overlays", color: "#26A69A", hint: "Traded volume with 20-bar average" },
   { key: "zones", label: "Supply / demand zones", group: "Levels", color: "#D1D4DC", hint: "Where buyers or sellers stepped in" },
   { key: "plan", label: "Buy, stop and target", group: "Levels", color: "#64D2FF", hint: "The plan's levels" },
+  { key: "liq", label: "Liquidations (estimated)", group: "Levels", color: "#FF9F0A", hint: "Crypto: where leveraged traders get forced out" },
   { key: "fib", label: "Fibonacci retracement", group: "Levels", color: "#B2B5BE", hint: "Of the visible swing" },
   { key: "rsi", label: "RSI 14", group: "Panes", color: "#7E57C2", hint: "Overbought above 70, oversold below 30" },
   { key: "macd", label: "MACD 12, 26, 9", group: "Panes", color: "#2962FF", hint: "Momentum and crossovers" },
@@ -31,12 +32,14 @@ export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Leve
 ];
 export const DEFAULT_IND: Record<IndKey, boolean> = {
   ema20: false, ema50: true, sma100: true, sma200: false, bb: false, ichimoku: false, vwap: false, supertrend: false,
-  volume: true, zones: true, plan: true, fib: false, rsi: true, macd: false, stoch: false, adx: false, atr: false, obv: false,
+  volume: true, zones: true, plan: true, liq: true, fib: false, rsi: true, macd: false, stoch: false, adx: false, atr: false, obv: false,
 };
 const PANES: IndKey[] = ["rsi", "macd", "stoch", "adx", "atr", "obv"];
 
 export interface ChartZone { lo: number; hi: number; kind: "supply" | "demand"; label: string }
 export interface ChartLine { price: number; label: string; color: string; dash?: boolean }
+/** Estimated liquidations per price bin (shares of the total), drawn as a side histogram. */
+export interface ChartHeat { lo: number; hi: number; long: number; short: number }
 
 const C = { bg: "#0B0C0E", grid: "#17191E", text: "#868993", strong: "#D1D4DC", up: "#26A69A", down: "#EF5350", candle: "#D1D4DC" };
 const AXIS = 66;
@@ -51,6 +54,13 @@ function useSize() {
     return () => ro.disconnect();
   }, []);
   return [ref, w] as const;
+}
+
+/** Date of a candle; intraday candles also show the hour (in your own time zone). */
+function when(t: number, intraday: boolean, long: boolean) {
+  const d = new Date(t);
+  if (intraday) return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: long ? "numeric" : "2-digit", timeZone: "UTC" });
 }
 
 function niceTicks(lo: number, hi: number, count: number) {
@@ -78,8 +88,8 @@ function linePath(vals: Num[], from: number, to: number, x: (i: number) => numbe
   return d;
 }
 
-export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainHeight, fmt }: {
-  bars: Bars; tfMs: number; title: ReactNode; zones: ChartZone[]; lines: ChartLine[];
+export function ProChart({ bars, tfMs, title, zones, lines, heat, ind, onToggle, mainHeight, fmt }: {
+  bars: Bars; tfMs: number; title: ReactNode; zones: ChartZone[]; lines: ChartLine[]; heat?: ChartHeat[] | null;
   ind: Record<IndKey, boolean>; onToggle: (k: IndKey) => void; mainHeight: number; fmt: (v: number) => string;
 }) {
   const [ref, W] = useSize();
@@ -93,6 +103,9 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const [yr, setYr] = useState<{ lo: number; hi: number } | null>(null);
   const axisDrag = useRef<{ y: number; lo: number; hi: number } | null>(null);
   const lastTap = useRef(0);
+  // Two-finger pinch: active touch points and the pinch start (finger distance, candle count).
+  const touches = useRef(new Map<number, number>());
+  const pinch = useRef<{ dist: number; count: number } | null>(null);
   const timeDrag = useRef<{ x: number; count: number } | null>(null);
   const lastTimeTap = useRef(0);
   const wheelRef = useRef<(e: WheelEvent) => void>(() => {});
@@ -171,16 +184,24 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const decimals = hi < 10 ? 3 : hi < 1000 ? 2 : 0;
   const axisFmt = (v: number) => v.toLocaleString("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 
-  // Time labels: month starts, year starts in bold.
+  // Time labels: month starts, year starts in bold. Intraday: day starts (local time).
+  const intraday = tfMs < 86_400_000;
   const tLabels: { x: number; label: string; year: boolean }[] = [];
   let lastKey = "";
   const minGap = 64;
   for (let i = Math.max(1, vFrom); i <= vTo; i++) {
     const d = new Date(bars.t[i]), pd = new Date(bars.t[i - 1]);
-    const yearStart = d.getUTCFullYear() !== pd.getUTCFullYear();
-    const monthStart = d.getUTCMonth() !== pd.getUTCMonth();
-    if (!monthStart && !yearStart) continue;
-    const label = yearStart ? String(d.getUTCFullYear()) : d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+    let label: string, yearStart: boolean;
+    if (intraday) {
+      if (d.toDateString() === pd.toDateString()) continue;
+      yearStart = d.getMonth() !== pd.getMonth();
+      label = yearStart ? d.toLocaleDateString("en-GB", { month: "short" }) : String(d.getDate());
+    } else {
+      yearStart = d.getUTCFullYear() !== pd.getUTCFullYear();
+      const monthStart = d.getUTCMonth() !== pd.getUTCMonth();
+      if (!monthStart && !yearStart) continue;
+      label = yearStart ? String(d.getUTCFullYear()) : d.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" });
+    }
     const px = x(i);
     const prev = tLabels[tLabels.length - 1];
     if (prev && px - prev.x < minGap) { if (yearStart && !prev.year) tLabels[tLabels.length - 1] = { x: px, label, year: true }; continue; }
@@ -277,6 +298,23 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
   const pointer = (e: RPointerEvent, kind: "down" | "move" | "up") => {
     const rect = ref.current!.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
+    if (e.pointerType === "touch") {
+      if (kind === "up") touches.current.delete(e.pointerId); else touches.current.set(e.pointerId, e.clientX);
+      const xs = [...touches.current.values()];
+      if (kind === "down" && xs.length === 2) {
+        pinch.current = { dist: Math.max(20, Math.abs(xs[0] - xs[1])), count };
+        drag.current = null; setHover(null);
+        return;
+      }
+      if (pinch.current) {
+        if (kind === "move" && xs.length === 2) {
+          const p = pinch.current, nc = Math.round(Math.max(20, Math.min(n + 40, (p.count * p.dist) / Math.max(20, Math.abs(xs[0] - xs[1])))));
+          setView((v) => (v.count === nc ? v : { ...v, count: nc }));
+        }
+        if (xs.length < 2) { pinch.current = null; drag.current = null; }
+        return;
+      }
+    }
     if (kind === "down") { drag.current = { x: e.clientX, end, y: e.clientY, lo, hi, manual: !!yr }; try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* pointer already gone (touch ended) */ } }
     if (kind === "up") drag.current = null;
     if (kind === "move" && drag.current && e.buttons) {
@@ -337,12 +375,12 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
 
       <div ref={ref} className={yr ? "pc-area manual" : "pc-area"}
         onPointerDown={(e) => pointer(e, "down")} onPointerMove={(e) => pointer(e, "move")} onPointerUp={(e) => pointer(e, "up")}
-        onPointerLeave={() => { setHover(null); drag.current = null; }}
-        onPointerCancel={() => { setHover(null); drag.current = null; }}>
+        onPointerLeave={(e) => { setHover(null); drag.current = null; touches.current.delete(e.pointerId); if (touches.current.size < 2) pinch.current = null; }}
+        onPointerCancel={(e) => { setHover(null); drag.current = null; touches.current.delete(e.pointerId); pinch.current = null; }}>
         <div className="pc-legend">
           <span className="pc-ohlc">
             O <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.o[at])}</b> H <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.h[at])}</b> L <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.l[at])}</b> C <b className={bars.c[at] >= bars.o[at] ? "u" : "d"}>{axisFmt(bars.c[at])}</b>
-            <em>{new Date(bars.t[at]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}</em>
+            <em>{when(bars.t[at], intraday, true)}</em>
           </span>
           {ovl.map((o) => (
             <span key={o.key} className="pc-ov" style={{ color: colorOf(o.key) }}>
@@ -354,6 +392,19 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
         <svg width={W} height={mainHeight} className="pc-svg" role="img" aria-label="Price chart">
           {pTicks.map((v) => <line key={v} x1={0} x2={PW} y1={y(v)} y2={y(v)} stroke={C.grid} />)}
           {tLabels.map((t) => <line key={t.x} x1={t.x} x2={t.x} y1={0} y2={mainHeight} stroke={C.grid} />)}
+          {ind.liq && heat && heat.length > 0 && (() => {
+            const top = Math.max(...heat.map((b) => Math.max(b.long, b.short))) || 1;
+            return (
+              <g aria-hidden="true">
+                {heat.map((b, i) => {
+                  const v = Math.max(b.long, b.short), y0 = y(b.hi), y1 = y(b.lo);
+                  if (y1 < mainTop || y0 > mainBot) return null;
+                  const w = (v / top) * PW * 0.3;
+                  return <rect key={i} x={PW - w} y={y0} width={w} height={Math.max(1.5, y1 - y0 - 0.5)} fill={b.long >= b.short ? "#FF9F0A" : "#40C8E0"} fillOpacity={0.12 + 0.4 * (v / top)} />;
+                })}
+              </g>
+            );
+          })()}
           {zoneBoxes.map((z, i) => (
             <g key={i}>
               <rect x={z.x0} y={z.y0} width={z.x1 - z.x0} height={Math.max(2, z.y1 - z.y0)} fill={z.kind === "supply" ? "#EF5350" : "#26A69A"} fillOpacity={0.12} stroke={C.strong} strokeOpacity={0.45} />
@@ -414,7 +465,7 @@ export function ProChart({ bars, tfMs, title, zones, lines, ind, onToggle, mainH
           onPointerCancel={() => { timeDrag.current = null; }}>
         <svg width={W} height={22} className="pc-svg pc-time" aria-hidden="true">
           {tLabels.map((t) => <text key={t.x} x={t.x} y={15} textAnchor="middle" className={t.year ? "pc-axis yr" : "pc-axis"}>{t.label}</text>)}
-          {hi_ !== null && <g><rect x={x(hi_) - 44} y={1} width={88} height={18} rx={3} fill="#2A2E39" /><text x={x(hi_)} y={14} textAnchor="middle" className="pc-axis hl">{new Date(bars.t[hi_] ?? bars.t[n - 1]).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "2-digit", timeZone: "UTC" })}</text></g>}
+          {hi_ !== null && <g><rect x={x(hi_) - 44} y={1} width={88} height={18} rx={3} fill="#2A2E39" /><text x={x(hi_)} y={14} textAnchor="middle" className="pc-axis hl">{when(bars.t[hi_] ?? bars.t[n - 1], intraday, false)}</text></g>}
         </svg>
         </div>
       </div>

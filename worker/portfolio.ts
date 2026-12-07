@@ -298,7 +298,8 @@ api.get("/assets/:symbol", async (c) => {
 api.get("/assets/:symbol/history", async (c) => {
   const symbol = c.req.param("symbol");
   if (!SYMBOL_RE.test(symbol)) return c.json({ error: "Invalid symbol" }, 400);
-  return c.json(await getHistory(c.env, symbol, parseRange(c.req.query("range"))));
+  const r = c.req.query("range");
+  return c.json(await getHistory(c.env, symbol, r === "H1" ? "H1" : parseRange(r)));
 });
 
 // ---------- transactions ----------

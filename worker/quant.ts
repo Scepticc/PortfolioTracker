@@ -6,7 +6,6 @@ import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 import { cached, getHistory, getQuotes, type Series } from "./prices";
 import { loadAll, position } from "./portfolio";
-import { pushAll } from "./push";
 import { HORIZON, LABEL, buildInd, factors, lookup, signalOf, type Signal } from "../src/quant/core";
 export { signalOf, type Signal };
 
@@ -85,9 +84,9 @@ export type QuantResult = NonNullable<Awaited<ReturnType<typeof analyze>>>;
 
 type Settings = { includeHeld: boolean; notify: boolean };
 const SETTINGS = "quant:settings";
-const getSettings = async (env: Env): Promise<Settings> => ({ includeHeld: false, notify: true, ...((await env.CACHE.get<Settings>(SETTINGS, "json")) ?? {}) });
+export const getSettings = async (env: Env): Promise<Settings> => ({ includeHeld: false, notify: true, ...((await env.CACHE.get<Settings>(SETTINGS, "json")) ?? {}) });
 
-async function universe(env: Env, includeHeld: boolean) {
+export async function universe(env: Env, includeHeld: boolean) {
   const { assets, bySym } = await loadAll(env);
   const { results } = await env.DB.prepare("SELECT w.symbol, a.name, a.type, a.currency FROM watchlist w JOIN assets a USING (symbol)").all<{ symbol: string; name: string; type: string; currency: string }>();
   const held = [...bySym.entries()].filter(([, t]) => position(t).qty > 0).map(([s]) => s);
@@ -133,16 +132,9 @@ export async function dailyQuant(env: Env) {
   }
   if (list.every((x) => run!.done.includes(x.symbol))) {
     const prev = (await env.CACHE.get<Record<string, Signal>>("quant:signals", "json")) ?? {};
-    const upgrades: string[] = [];
-    for (const [sym, v] of Object.entries(run.signals)) {
-      const was = prev[sym];
-      const isBuy = v.signal === "buy" || v.signal === "strong_buy";
-      if (isBuy && was && (was !== v.signal) && !(was === "strong_buy" && v.signal === "buy")) upgrades.push(`${sym.replace(/-USD$/, "")} → ${v.label} (${v.score})`);
-    }
+    // Signal-change pushes now come from the signal watcher (signals.ts), which uses the
+    // chart's own verdict; this job only keeps the watchlist scores fresh.
     await env.CACHE.put("quant:signals", JSON.stringify(Object.fromEntries(Object.entries(run.signals).map(([k, v]) => [k, v.signal]))));
-    if (settings.notify && upgrades.length) {
-      await pushAll(env, { title: "Quant desk: new buy signals", body: upgrades.join(" · "), url: "/#/agents", tag: "quant" }).catch(() => {});
-    }
     run.notified = true;
   }
   await env.CACHE.put("quant:run", JSON.stringify(run), { expirationTtl: 3 * 86_400 });

@@ -10,10 +10,15 @@ const DAY = 86_400_000;
 
 /** Group daily bars into n-day bars (3D candles), aligned to whole UTC days. */
 export function resample(b: Bars, days: number): Bars {
+  return resampleMs(b, days * DAY);
+}
+
+/** Merge bars into buckets of `ms` (e.g. 4 hours from hourly candles), aligned to UTC. */
+export function resampleMs(b: Bars, ms: number): Bars {
   const out: Bars = { t: [], o: [], h: [], l: [], c: [], v: [] };
   let key = -1;
   for (let i = 0; i < b.c.length; i++) {
-    const k = Math.floor(Math.floor(b.t[i] / DAY) / days);
+    const k = Math.floor(b.t[i] / ms);
     if (k !== key) {
       key = k;
       out.t.push(b.t[i]); out.o.push(b.o[i]); out.h.push(b.h[i]); out.l.push(b.l[i]); out.c.push(b.c[i]); out.v.push(b.v[i]);

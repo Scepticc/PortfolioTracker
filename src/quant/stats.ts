@@ -1,5 +1,5 @@
 // Small statistics library for the Quant Lab.
-import { DAY } from "./data";
+const DAY = 86_400_000;
 
 export const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
 export function std(xs: number[]) {

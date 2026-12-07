@@ -2,22 +2,24 @@
 // indicator, and the trade plan for the selected asset. Phones show the list first and open
 // the chart on tap. Mechanical analysis of past prices, not financial advice.
 import { useEffect, useMemo, useState } from "react";
-import type { QuantItem, QuantSignal } from "../../api";
+import { api, type PerpData, type QuantItem, type QuantSignal, type Series } from "../../api";
 import { toBars } from "../../quant/deep";
-import { ema, resample, rsi, sma } from "../../quant/ta";
+import { ema, resample, resampleMs, rsi, sma } from "../../quant/ta";
 import { DEFAULT_IND, ProChart, type ChartLine, type ChartZone, type IndKey } from "../../components/ProChart";
 import { Empty, ErrorNote, Spinner } from "../../components/ui";
 import { IBell, IDown, IRefresh } from "../../components/Icons";
 import { useApp } from "../../context";
-import { money, ticker } from "../../format";
+import { compact, money, ticker } from "../../format";
 import { useDesktop } from "../../hooks";
-import { Details, pc0, useReport, usePlan, type Meta } from "./Analysis";
+import { Details, TrackLine, pc0, useReport, usePlan, useTrackRecord, withLivePrice, type Meta } from "./Analysis";
 import { pctS } from "./shared";
 import { useSignals } from "./signals";
 import type { DeepReport } from "../../quant/deep";
 
-type Tf = "1D" | "3D" | "1W";
-const TF_MS: Record<Tf, number> = { "1D": 86_400_000, "3D": 3 * 86_400_000, "1W": 7 * 86_400_000 };
+type Tf = "1H" | "4H" | "1D" | "3D" | "1W";
+const HOUR = 3_600_000;
+const TF_MS: Record<Tf, number> = { "1H": HOUR, "4H": 4 * HOUR, "1D": 24 * HOUR, "3D": 72 * HOUR, "1W": 168 * HOUR };
+const TFS: Tf[] = ["1H", "4H", "1D", "3D", "1W"];
 const SIG_TONE: Record<QuantSignal, string> = { strong_buy: "sb", buy: "b", hold: "h", weak: "w", avoid: "a" };
 
 const ls = {
@@ -63,47 +65,116 @@ function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useSignal
       {sig.failed.length > 0 && <p className="hint pad-x">Not enough history yet for {sig.failed.map((s) => ticker(s)).join(", ")}.</p>}
       <div className="tw-foot">
         <label className="check small"><input type="checkbox" checked={!!sig.list?.settings.includeHeld} onChange={(e) => sig.setSetting({ includeHeld: e.target.checked })} /> include holdings</label>
-        <label className="check small"><input type="checkbox" checked={sig.list?.settings.notify ?? true} onChange={(e) => sig.setSetting({ notify: e.target.checked })} /> push on new buy signals</label>
+        <label className="check small"><input type="checkbox" checked={sig.list?.settings.notify ?? true} onChange={(e) => sig.setSetting({ notify: e.target.checked })} /> push when a signal changes</label>
         <button type="button" className="icon-btn" aria-label="Refresh signals" onClick={sig.refresh}><IRefresh size={15} /></button>
       </div>
     </aside>
   );
 }
 
+/** Hyperliquid derivatives data for a crypto asset (null when there is no perp market). */
+function usePerp(symbol: string, crypto: boolean) {
+  const [d, setD] = useState<PerpData | null | undefined>(undefined);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!crypto) return;
+    const id = setInterval(() => { if (!document.hidden) setTick((x) => x + 1); }, 5 * 60_000);
+    return () => clearInterval(id);
+  }, [crypto]);
+  useEffect(() => {
+    if (!crypto) { setD(null); return; }
+    let live = true;
+    api.perp(symbol).then((x) => live && setD(x)).catch(() => live && setD((p) => (p && p.coin ? p : null)));
+    return () => { live = false; };
+  }, [symbol, crypto, tick]);
+  return d;
+}
+
+const fundTxt = (f: number) => `${f >= 0 ? "+" : "−"}${Math.abs(f * 100).toFixed(4)}%/h · ${f >= 0 ? "+" : "−"}${Math.abs(f * 24 * 365 * 100).toFixed(1)}%/yr`;
+
+/** Funding, open interest, order-book walls and liquidation clusters, tied to the plan. */
+function PerpPanel({ p, r }: { p: PerpData; r: DeepReport }) {
+  const P = r.plan, b1 = P.tiers.find((t) => !t.now) ?? P.tiers[0], L = p.liq.longBelow, S = p.liq.shortAbove;
+  const crowd = p.funding > 0.00003 ? { t: "longs crowded (paying to stay long)", c: "d" } : p.funding < 0 ? { t: "shorts paying: squeeze fuel", c: "u" } : { t: "balanced", c: "" };
+  const notes: string[] = [];
+  if (L && b1 && L.price < b1.limit && L.price > b1.limit * 0.92) notes.push(`Estimated long liquidations around ${short(L.price)} sit just under buy 1 (${short(b1.limit)}). Forced selling there often wicks price through the level, so a limit near ${short(L.price)} may fill better.`);
+  if (L && P.stop !== null && P.stop >= L.lo && P.stop <= L.hi) notes.push(`The stop (${short(P.stop)}) is inside a liquidation cluster (${short(L.lo)}–${short(L.hi)}); those get swept. Below ${short(L.lo)} is safer.`);
+  if (S && P.targets[0] && S.price > r.price && S.price < P.targets[0].price) notes.push(`Short liquidations around ${short(S.price)} could fuel a squeeze toward the first target.`);
+  return (
+    <div className="tp-perp" aria-label="Derivatives">
+      <span className="label">Derivatives · Hyperliquid {p.coin}</span>
+      <div><span>Funding</span><b className={crowd.c}>{fundTxt(p.funding)}</b></div>
+      <div><span>Crowding</span><b className={crowd.c}>{crowd.t}</b></div>
+      {p.funding7d !== null && <div><span>Funding, 7-day avg</span><b>{fundTxt(p.funding7d)}</b></div>}
+      <div><span>Open interest</span><b>{compact(p.openInterestUsd, "USD")} <small className="muted">· 24h vol {compact(p.dayVolumeUsd, "USD")}</small></b></div>
+      <div><span>Long liquidations below</span><b className="o">{L ? `${short(L.price)} · ${pctS(L.dist)}` : "—"}</b></div>
+      <div><span>Short liquidations above</span><b className="c">{S ? `${short(S.price)} · ${pctS(S.dist)}` : "—"}</b></div>
+      {p.walls.bid && <div><span>Biggest bid wall</span><b className="u">{short(p.walls.bid.price)} · {compact(p.walls.bid.usd, "USD")}</b></div>}
+      {p.walls.ask && <div><span>Biggest ask wall</span><b className="d">{short(p.walls.ask.price)} · {compact(p.walls.ask.usd, "USD")}</b></div>}
+      {notes.map((n) => <p key={n} className="tp-note">{n}</p>)}
+      <p className="hint">Liquidation levels are estimated from traded volume and common leverage; exchanges don't publish them.</p>
+    </div>
+  );
+}
+
 function ChartView({ symbol, phone }: { symbol: string; phone: boolean }) {
   const { state, err } = useReport(symbol);
+  const track = useTrackRecord(state?.r ? state : null);
+  const perp = usePerp(symbol, state?.meta.type === "crypto");
   const { navigate } = useApp();
-  const [tf, setTf] = useState<Tf>(() => ls.get("quant.tf", { v: "1D" as Tf }).v);
-  const [ind, setInd] = useState<Record<IndKey, boolean>>(() => ls.get("quant.ind", DEFAULT_IND));
+  const [tf, setTf] = useState<Tf>(() => { const v = ls.get("quant.tf", { v: "1D" as Tf }).v; return TFS.includes(v) ? v : "1D"; });
+  const intraday = tf === "1H" || tf === "4H";
+  // Hourly candles (for 1H and 4H): loaded only when needed, refreshed every 5 minutes.
+  const [hourly, setHourly] = useState<{ sym: string; s: Series | null } | null>(null);
+  const [hTick, setHTick] = useState(0);
+  useEffect(() => {
+    if (!intraday) return;
+    const id = setInterval(() => { if (!document.hidden) setHTick((x) => x + 1); }, 5 * 60_000);
+    return () => clearInterval(id);
+  }, [intraday]);
+  useEffect(() => {
+    if (!intraday) return;
+    let live = true;
+    api.assetHistory(symbol, "H1").then((s) => { if (live) setHourly({ sym: symbol, s }); }).catch(() => { if (live) setHourly((h) => (h?.sym === symbol && h.s ? h : { sym: symbol, s: null })); });
+    return () => { live = false; };
+  }, [symbol, intraday, hTick]);
+  const [ind, setInd] = useState<Record<IndKey, boolean>>(() => ({ ...DEFAULT_IND, ...ls.get("quant.ind", DEFAULT_IND) }));
   useEffect(() => ls.set("quant.tf", { v: tf }), [tf]);
   useEffect(() => ls.set("quant.ind", ind), [ind]);
   const toggle = (k: IndKey) => setInd((s) => ({ ...s, [k]: !s[k] }));
 
   const bars = useMemo(() => {
     if (!state) return null;
+    if (intraday) {
+      if (!hourly || hourly.sym !== symbol || !hourly.s || hourly.s.c.length < 30) return null;
+      const h = toBars(withLivePrice(hourly.s, state.live?.price, state.live?.time, HOUR));
+      return tf === "1H" ? h : resampleMs(h, 4 * HOUR);
+    }
     const d = toBars(state.daily);
     if (tf === "1D") return d;
     if (tf === "3D") return resample(d, 3);
     return state.weekly && state.weekly.c.length > 30 ? toBars(state.weekly) : resample(d, 7);
-  }, [state, tf]);
+  }, [state, tf, intraday, hourly, symbol]);
 
   return (
     <section className="tc" aria-label="Chart">
       {phone && <button type="button" className="tc-back" onClick={() => navigate("quant")}>‹ Watchlist</button>}
       <ErrorNote error={err} />
-      {!state || !bars ? <div className="center pad"><Spinner /><p className="muted small">Loading prices and mapping supply and demand…</p></div>
+      {intraday && state?.r && hourly?.sym === symbol && (!hourly.s || hourly.s.c.length < 30)
+        ? <div className="tc-nodata"><Empty>No hourly prices for {ticker(symbol)} right now.</Empty><button type="button" className="pc-btn" onClick={() => setTf("1D")}>Show daily chart</button></div>
+        : !state || !bars ? <div className="center pad"><Spinner /><p className="muted small">Loading prices and mapping supply and demand…</p></div>
         : !state.r ? <Empty>Not enough price history for {ticker(symbol)} yet (needs about 6 months).</Empty>
-        : <Loaded meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} />}
+        : <Loaded meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} track={track} perp={perp ?? null} />}
     </section>
   );
 }
 
-function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
+function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
   meta: Meta; r: DeepReport; bars: ReturnType<typeof toBars>; tf: Tf; setTf: (t: Tf) => void;
-  ind: Record<IndKey, boolean>; toggle: (k: IndKey) => void; phone: boolean;
+  ind: Record<IndKey, boolean>; toggle: (k: IndKey) => void; phone: boolean; track: ReturnType<typeof useTrackRecord>; perp: PerpData | null;
 }) {
   const { openTx } = useApp();
-  const { alertTiers, size, note } = usePlan(meta, r);
+  const { alertTiers, size, note, levels, alertFor, toggle: toggleAlert, busy, alerts } = usePlan(meta, r);
   const [full, setFull] = useState(false);
   const P = r.plan;
   const m = (v: number) => money(v, meta.currency);
@@ -113,11 +184,20 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
     ...P.tiers.map((t) => ({ lo: t.zone.lo, hi: t.zone.hi, kind: "demand" as const, label: `DEMAND · held ${t.zone.reaction.holds}/${t.zone.reaction.holds + t.zone.reaction.breaks}` })),
     ...P.targets.filter((t) => t.zone).map((t) => ({ lo: t.zone!.lo, hi: t.zone!.hi, kind: "supply" as const, label: `SUPPLY · rejected ${t.zone!.reaction.holds}/${t.zone!.reaction.holds + t.zone!.reaction.breaks}` })),
   ];
-  const lines: ChartLine[] = [
+  // Plan levels that already carry one of your alerts get a bell; other alerts get their own line.
+  const watching = (alerts ?? []).filter((a) => a.status === "watching");
+  const bellAt = (p: number) => watching.some((a) => Math.abs(a.threshold / p - 1) < 0.015);
+  const planLines: ChartLine[] = [
     ...P.tiers.filter((t) => !t.now).map((t, i) => ({ price: t.limit, label: `B${i + 1} ${short(t.limit)}`, color: "#64D2FF", dash: true })),
     ...(P.stop !== null ? [{ price: P.stop, label: `SL ${short(P.stop)}`, color: "#EF5350", dash: true }] : []),
     ...P.targets.map((t, i) => ({ price: t.price, label: `T${i + 1} ${short(t.price)}`, color: "#26A69A", dash: true })),
+  ].map((l) => (bellAt(l.price) ? { ...l, label: `🔔 ${l.label}` } : l));
+  const lines: ChartLine[] = [
+    ...planLines,
+    ...watching.filter((a) => !planLines.some((l) => Math.abs(a.threshold / l.price - 1) < 0.015))
+      .map((a) => ({ price: a.threshold, label: `🔔 ${short(a.threshold)}`, color: "#F7C548", dash: true })),
   ];
+
 
   // Quick read on the selected timeframe.
   const reading = useMemo(() => {
@@ -131,14 +211,14 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
     <>
       <div className="tc-chart">
         <ProChart
-          bars={bars} tfMs={TF_MS[tf]} zones={zones} lines={lines} ind={ind} onToggle={toggle} fmt={m}
+          bars={bars} tfMs={TF_MS[tf]} zones={zones} lines={lines} heat={perp?.liq.bins} ind={ind} onToggle={toggle} fmt={m}
           mainHeight={phone ? 380 : 520}
           title={(
             <div className="tc-title">
               <div><b>{ticker(meta.symbol)}</b><span>{meta.name}</span></div>
               <div className="tc-price"><b>{short(last)}</b><span className={chg >= 0 ? "u" : "d"}>{chg >= 0 ? "+" : ""}{(chg * 100).toFixed(2)}%</span></div>
               <div className="tc-tf" role="tablist" aria-label="Timeframe">
-                {(["1D", "3D", "1W"] as Tf[]).map((k) => <button key={k} type="button" role="tab" aria-selected={tf === k} className={tf === k ? "on" : ""} onClick={() => setTf(k)}>{k}</button>)}
+                {TFS.map((k) => <button key={k} type="button" role="tab" aria-selected={tf === k} className={tf === k ? "on" : ""} onClick={() => setTf(k)}>{k}</button>)}
               </div>
             </div>
           )}
@@ -150,6 +230,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
           <span className="label">Signal</span>
           <div><b className={`tp-word ${r.verdict.tone}`}>{r.verdict.label}</b><span className="mono muted">{keysOk}/{keys.length} key checks</span></div>
           <p>{r.verdict.text}</p>
+          <TrackLine sym={meta.symbol} rec={track.rec} />
         </div>
         {P.status !== "no_support" && (
           <table className="tp-table">
@@ -163,6 +244,23 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
             </tbody>
           </table>
         )}
+        {levels.length > 0 && (
+          <div className="tp-alerts" aria-label="Alerts at plan levels">
+            <span className="label">Alerts</span>
+            <div>
+              {levels.map((lv) => {
+                const on = !!alertFor(lv);
+                return (
+                  <button key={lv.key} type="button" className={on ? "tp-chip on" : "tp-chip"} aria-pressed={on} disabled={busy !== null}
+                    title={`${on ? "Remove" : "Add"} alert at ${lv.label.toLowerCase()}`} onClick={() => toggleAlert(lv)}>
+                    <IBell size={12} /><b>{lv.key}</b> {short(lv.price)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        {perp && <PerpPanel p={perp} r={r} />}
         <div className="tp-read">
           <span className="label">Reading · {tf}</span>
           <div><span>Price vs EMA 50</span><b className={reading.e50 === null ? "" : last >= reading.e50 ? "u" : "d"}>{reading.e50 === null ? "—" : last >= reading.e50 ? "above" : "below"}</b></div>
@@ -174,7 +272,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
         </div>
         {P.status !== "no_support" && (
           <div className="tp-actions">
-            <button type="button" className="tp-primary" onClick={alertTiers} disabled={P.tiers.every((t) => t.now)}><IBell size={14} /> Alert at buy zone</button>
+            <button type="button" className="tp-primary" onClick={alertTiers} disabled={busy !== null || P.tiers.every((t) => t.now)}><IBell size={14} /> Alert at buy zone</button>
             <button type="button" className="tp-secondary" onClick={() => openTx({ symbol: meta.symbol, type: "buy" })}><IDown size={14} /> Buy</button>
           </div>
         )}
@@ -182,7 +280,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone }: {
         <button type="button" className="tp-link" aria-expanded={full} onClick={() => setFull((f) => !f)}>{full ? "Hide full analysis" : "Full analysis"}</button>
       </aside>
 
-      {full && <div className="tc-details"><Details meta={meta} r={r} size={size} /></div>}
+      {full && <div className="tc-details"><Details meta={meta} r={r} size={size} track={track} /></div>}
     </>
   );
 }

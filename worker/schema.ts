@@ -39,6 +39,16 @@ async function upgrade(env: Env) {
   ));
   // v4: last known good quote per symbol (fallback when live prices are unavailable).
   stmts.push(env.DB.prepare("CREATE TABLE IF NOT EXISTS last_prices (symbol TEXT PRIMARY KEY, data TEXT NOT NULL, at INTEGER NOT NULL)"));
+  // v5: background signal watcher (current signal per asset + a log of confirmed changes).
+  stmts.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS signal_state (
+    symbol TEXT PRIMARY KEY, label TEXT NOT NULL, tone TEXT NOT NULL, score INTEGER NOT NULL, price REAL NOT NULL,
+    pending TEXT, pending_n INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, notified_at INTEGER
+  )`));
+  stmts.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS signal_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, symbol TEXT NOT NULL, at INTEGER NOT NULL, from_label TEXT, label TEXT NOT NULL,
+    tone TEXT NOT NULL, score INTEGER NOT NULL, price REAL NOT NULL, b1 REAL, stop REAL, t1 REAL
+  )`));
+  stmts.push(env.DB.prepare("CREATE INDEX IF NOT EXISTS signal_log_sym ON signal_log (symbol, at)"));
   await env.DB.batch(stmts);
 
   // v3: alerts can be "quant agents" (condition quant_buy). SQLite can't alter a CHECK

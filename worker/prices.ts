@@ -5,7 +5,7 @@
 import type { Env } from "./env";
 
 export type AssetType = "stock" | "etf" | "crypto";
-export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "2Y" | "ALL";
+export type Range = "1D" | "1W" | "1M" | "3M" | "1Y" | "2Y" | "ALL" | "H1";
 
 export interface Quote {
   symbol: string;
@@ -52,6 +52,8 @@ const RANGE_MAP: Record<Range, { range: string; interval: string; ttl: number }>
   "1Y": { range: "1y", interval: "1d", ttl: 3 * 3600 },
   "2Y": { range: "2y", interval: "1d", ttl: 3 * 3600 },
   ALL: { range: "max", interval: "1wk", ttl: 6 * 3600 },
+  // Hourly candles for the intraday chart (1H, and 4H built from it). Short cache: they move.
+  H1: { range: "120d", interval: "60m", ttl: 600 },
 };
 
 function mapType(t: string | undefined): AssetType {
@@ -92,7 +94,7 @@ function memSet(key: string, val: unknown, ttl: number) {
 }
 const edge = () => (typeof caches !== "undefined" ? (caches as unknown as { default: Cache }).default : null);
 
-const SOURCE: Record<string, string> = { q: "prices", h2: "history", d: "history", s: "search", news: "news", div: "dividends", quant: "quant" };
+const SOURCE: Record<string, string> = { q: "prices", h2: "history", d: "history", s: "search", news: "news", div: "dividends", quant: "quant", perp: "hyperliquid" };
 let reportError: ((env: Env, source: string, msg: string) => Promise<void>) | null = null;
 /** Lets the health module record failures without a circular import. */
 export const setErrorReporter = (fn: typeof reportError) => { reportError = fn; };
@@ -197,8 +199,8 @@ function mockPrice(sym: string, t: number) {
 function mockSeries(sym: string, range: Range): Series {
   const cfg = RANGE_MAP[range];
   const now = Date.now();
-  const span = { "1D": 1, "1W": 7, "1M": 30, "3M": 91, "1Y": 365, "2Y": 730, ALL: 365 * 5 }[range] * 86_400_000;
-  const step = { "5m": 300_000, "30m": 1_800_000, "1d": 86_400_000, "1wk": 7 * 86_400_000 }[cfg.interval]!;
+  const span = { "1D": 1, "1W": 7, "1M": 30, "3M": 91, "1Y": 365, "2Y": 730, ALL: 365 * 5, H1: 120 }[range] * 86_400_000;
+  const step = { "5m": 300_000, "30m": 1_800_000, "60m": 3_600_000, "1d": 86_400_000, "1wk": 7 * 86_400_000 }[cfg.interval]!;
   const ts: number[] = [];
   for (let x = now - span; x < now; x += step) ts.push(x);
   ts.push(now);

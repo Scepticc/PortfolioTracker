@@ -380,7 +380,7 @@ const LOG_LABEL: Record<string, string> = {
   prices: "Stock prices", "prices-eu": "European ETF prices", crypto: "Crypto prices", fx: "Exchange rates", benchmarks: "Benchmarks",
   history: "Price history", search: "Search", news: "News", dividends: "Dividends", kraken: "Order book", quant: "Quant analysis",
   push: "Push notifications", kv: "Cache (KV)", db: "Database", cron: "Scheduled jobs (every 5 min)",
-  "cron:alerts": "Agents check", "cron:backup": "Weekly backup", "cron:quant": "Daily quant run",
+  "cron:alerts": "Agents check", "cron:backup": "Weekly backup", "cron:quant": "Daily quant run", "cron:signals": "Signal watcher", "cron:events": "Events calendar", hyperliquid: "Hyperliquid (crypto derivatives)",
 };
 
 function HealthSheet({ open, onClose }: { open: boolean; onClose: () => void }) {

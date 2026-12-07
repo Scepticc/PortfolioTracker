@@ -1,47 +1,40 @@
-// Loads the daily quant signal for every starred asset (and holdings, if switched on).
-import { useEffect, useState } from "react";
-import { api, type QuantItem } from "../../api";
+// The scanner behind the Quant watchlist: one request returns every watched asset with its live
+// price and the background watcher's latest signal (the same analysis as the chart). Assets that
+// were never checked are analysed a few at a time; we ask again until all are in.
+import { useEffect, useMemo, useState } from "react";
+import { api, type ScanItem, type ScanResult } from "../../api";
 import { useApp } from "../../context";
 
-export function useSignals() {
+/** Sort order: entry triggers first, then armed, then buy signals closest to their level. */
+export function rank(x: ScanItem) {
+  const s = x.signal;
+  if (!s) return 9;
+  const t = s.trigger?.state;
+  if (t === "triggered") return 0;
+  if (t === "armed" && s.tone !== "down") return 1;
+  if (s.tone === "up") return 2;
+  if (s.tone === "flat") return 3;
+  return 4;
+}
+export const distToBuy = (x: ScanItem) => (x.signal?.b1 && x.price ? x.price / x.signal.b1 - 1 : null);
+
+export function useScanner() {
   const { dataVersion } = useApp();
-  const [list, setList] = useState<Awaited<ReturnType<typeof api.quantList>> | null>(null);
-  const [items, setItems] = useState<Record<string, QuantItem | "loading" | "error">>({});
+  const [data, setData] = useState<ScanResult | null>(null);
   const [err, setErr] = useState<unknown>(null);
   const [round, setRound] = useState(0);
-
   useEffect(() => {
-    let live = true;
-    setErr(null);
-    api.quantList().then(async (l) => {
+    let live = true, timer = 0;
+    const load = () => api.scan().then((d) => {
       if (!live) return;
-      setList(l);
-      setItems(Object.fromEntries(l.items.map((i) => [i.symbol, "loading" as const])));
-      // One request per asset (keeps each request small); 4 at a time.
-      const queue = [...l.items];
-      const worker = async () => {
-        while (queue.length && live) {
-          const x = queue.shift()!;
-          try {
-            const r = await api.quantItem(x.symbol);
-            if (live) setItems((s) => ({ ...s, [x.symbol]: r }));
-          } catch {
-            if (live) setItems((s) => ({ ...s, [x.symbol]: "error" }));
-          }
-        }
-      };
-      await Promise.all([worker(), worker(), worker(), worker()]);
+      setData(d); setErr(null);
+      if (d.missing > 0) timer = window.setTimeout(load, 500); // keep filling in unchecked assets
     }).catch((e) => live && setErr(e));
-    return () => { live = false; };
+    load();
+    const id = window.setInterval(() => { if (!document.hidden) load(); }, 60_000);
+    return () => { live = false; clearTimeout(timer); clearInterval(id); };
   }, [dataVersion, round]);
-
-  const setSetting = async (b: { includeHeld?: boolean; notify?: boolean }) => {
-    await api.quantSettings(b);
-    setRound((r) => r + 1);
-  };
-  const done = Object.values(items).filter((v): v is QuantItem => typeof v === "object");
-  const sorted = [...done].sort((a, b) => b.score - a.score);
-  const pending = Object.entries(items).filter(([, v]) => v === "loading").map(([s]) => s);
-  const failed = Object.entries(items).filter(([, v]) => v === "error").map(([s]) => s);
-  return { list, sorted, pending, failed, err, setSetting, refresh: () => setRound((r) => r + 1) };
+  const sorted = useMemo(() => [...(data?.items ?? [])].sort((a, b) => rank(a) - rank(b) || (distToBuy(a) ?? 9) - (distToBuy(b) ?? 9)), [data]);
+  const setSetting = async (b: { includeHeld?: boolean; notify?: boolean }) => { await api.quantSettings(b); setRound((r) => r + 1); };
+  return { data, sorted, err, setSetting, refresh: () => setRound((r) => r + 1) };
 }

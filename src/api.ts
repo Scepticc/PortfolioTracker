@@ -57,6 +57,19 @@ export interface Alert {
   threshold: number; note: string | null; status: "watching" | "triggered" | "paused"; repeat: number;
   last_price: number | null; triggered_at: number | null; created_at: number; text: string; quote: Quote | null;
 }
+export interface ScanSignal {
+  label: string; tone: "up" | "flat" | "down"; score: number; text?: string;
+  price?: number; b1?: number | null; stop?: number | null; t1?: number | null; rr?: number | null;
+  zone?: { lo: number; hi: number } | null; status?: string; keyOk?: number; keyN?: number;
+  trigger?: { state: "idle" | "armed" | "triggered" | "failed"; label: string; text: string; reasons: string[]; entry: number | null; stop: number | null } | null;
+  mtf?: { tf: string; trend: string }[]; mtfScore?: number; regime?: string | null;
+}
+export interface ScanItem {
+  symbol: string; name: string; type: AssetType; watched: boolean; held: boolean;
+  price: number | null; changePct: number | null; spark: number[]; checkedAt: number | null; pending: string | null;
+  signal: ScanSignal | null; noData: boolean;
+}
+export interface ScanResult { settings: { includeHeld: boolean; notify: boolean }; items: ScanItem[]; missing: number }
 export interface PerpData {
   coin: string; price: number; maxLeverage: number; funding: number; funding7d: number | null;
   openInterest: number; openInterestUsd: number; dayVolumeUsd: number; premium: number | null;
@@ -67,6 +80,7 @@ export interface PerpData {
     shortAbove: { price: number; lo: number; hi: number; share: number; dist: number } | null;
   };
   asOf: number;
+  oi: { ch24: number | null; ch7d: number | null; px24: number | null; px7d: number | null; reading: string; tone: "up" | "down" | "flat"; points: { at: number; oi: number; price: number }[] } | null;
 }
 export interface SignalLogRow {
   at: number; from_label: string | null; label: string; tone: "up" | "flat" | "down"; score: number;
@@ -177,6 +191,7 @@ export const api = {
     req("/alerts", { method: "POST", json: a }),
   setAlert: (id: number, status: "watching" | "paused") => req(`/alerts/${id}`, { method: "PATCH", json: { status } }),
   deleteAlert: (id: number) => req(`/alerts/${id}`, { method: "DELETE" }),
+  scan: () => req<ScanResult>("/quant/signals"),
   perp: (s: string) => req<PerpData>(`/quant/perp/${encodeURIComponent(s)}`),
   signalLog: (s: string) => req<{ state: { label: string; tone: string; at: number; pending: string | null } | null; log: SignalLogRow[] }>(`/quant/signals/${encodeURIComponent(s)}`),
   box3: () => req<{ years: Box3Year[] }>("/plan/box3"),

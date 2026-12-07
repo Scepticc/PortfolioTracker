@@ -2,11 +2,12 @@
 // overlays (moving averages, Bollinger, Ichimoku, VWAP, Supertrend, Fibonacci, supply/demand
 // zones, plan lines) and lower panes (RSI, MACD, Stochastic, ADX, ATR, OBV). Drag to pan,
 // wheel or buttons to zoom, hover/touch for the crosshair.
+import type { Smc } from "../quant/edge";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import { adx, atr, bollinger, ema, fibLevels, ichimoku, macd, obv, rsi, sma, stochastic, supertrend, volMa, vwap, type Bars, type Num } from "../quant/ta";
 
 export type IndKey =
-  | "ema20" | "ema50" | "sma100" | "sma200" | "bb" | "ichimoku" | "vwap" | "supertrend" | "zones" | "fib" | "plan" | "liq" | "volume"
+  | "ema20" | "ema50" | "sma100" | "sma200" | "bb" | "ichimoku" | "vwap" | "supertrend" | "zones" | "fib" | "plan" | "liq" | "smc" | "volume"
   | "rsi" | "macd" | "stoch" | "adx" | "atr" | "obv";
 
 export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Levels" | "Panes"; color: string; hint: string }[] = [
@@ -21,6 +22,7 @@ export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Leve
   { key: "volume", label: "Volume", group: "Overlays", color: "#26A69A", hint: "Traded volume with 20-bar average" },
   { key: "zones", label: "Supply / demand zones", group: "Levels", color: "#D1D4DC", hint: "Where buyers or sellers stepped in" },
   { key: "plan", label: "Buy, stop and target", group: "Levels", color: "#64D2FF", hint: "The plan's levels" },
+  { key: "smc", label: "Smart money: gaps, order blocks, BOS", group: "Levels", color: "#B388FF", hint: "Unfilled gaps, last candle before a breakout, structure breaks" },
   { key: "liq", label: "Liquidations (estimated)", group: "Levels", color: "#FF9F0A", hint: "Crypto: where leveraged traders get forced out" },
   { key: "fib", label: "Fibonacci retracement", group: "Levels", color: "#B2B5BE", hint: "Of the visible swing" },
   { key: "rsi", label: "RSI 14", group: "Panes", color: "#7E57C2", hint: "Overbought above 70, oversold below 30" },
@@ -32,7 +34,7 @@ export const INDICATORS: { key: IndKey; label: string; group: "Overlays" | "Leve
 ];
 export const DEFAULT_IND: Record<IndKey, boolean> = {
   ema20: false, ema50: true, sma100: true, sma200: false, bb: false, ichimoku: false, vwap: false, supertrend: false,
-  volume: true, zones: true, plan: true, liq: true, fib: false, rsi: true, macd: false, stoch: false, adx: false, atr: false, obv: false,
+  volume: true, zones: true, plan: true, liq: true, smc: true, fib: false, rsi: true, macd: false, stoch: false, adx: false, atr: false, obv: false,
 };
 const PANES: IndKey[] = ["rsi", "macd", "stoch", "adx", "atr", "obv"];
 
@@ -88,8 +90,8 @@ function linePath(vals: Num[], from: number, to: number, x: (i: number) => numbe
   return d;
 }
 
-export function ProChart({ bars, tfMs, title, zones, lines, heat, ind, onToggle, mainHeight, fmt }: {
-  bars: Bars; tfMs: number; title: ReactNode; zones: ChartZone[]; lines: ChartLine[]; heat?: ChartHeat[] | null;
+export function ProChart({ bars, tfMs, title, zones, lines, heat, smc, ind, onToggle, mainHeight, fmt }: {
+  bars: Bars; tfMs: number; title: ReactNode; zones: ChartZone[]; lines: ChartLine[]; heat?: ChartHeat[] | null; smc?: Smc | null;
   ind: Record<IndKey, boolean>; onToggle: (k: IndKey) => void; mainHeight: number; fmt: (v: number) => string;
 }) {
   const [ref, W] = useSize();
@@ -405,6 +407,29 @@ export function ProChart({ bars, tfMs, title, zones, lines, heat, ind, onToggle,
               </g>
             );
           })()}
+          {ind.smc && smc && (
+            <g aria-hidden="true">
+              {smc.gaps.map((g) => {
+                const x0 = x(g.i - 2); if (x0 > PW) return null;
+                const y0 = y(g.hi), y1 = y(g.lo);
+                return <g key={`g${g.i}${g.dir}`}><rect x={Math.max(0, x0)} y={y0} width={PW - Math.max(0, x0)} height={Math.max(1.5, y1 - y0)} fill={g.dir === "bull" ? "#B388FF" : "#FF8A80"} fillOpacity={0.1} />
+                  {x0 >= 0 && <text x={x0 + 3} y={y0 + 10} className="pc-smc">FVG</text>}</g>;
+              })}
+              {smc.blocks.map((o) => {
+                const x0 = x(o.i) - bw / 2; if (x0 > PW) return null;
+                const y0 = y(o.hi), y1 = y(o.lo);
+                return <g key={`o${o.i}`}><rect x={Math.max(0, x0)} y={y0} width={PW - Math.max(0, x0)} height={Math.max(1.5, y1 - y0)} fill={o.dir === "bull" ? "#2962FF" : "#FF6D00"} fillOpacity={0.12} stroke={o.dir === "bull" ? "#2962FF" : "#FF6D00"} strokeOpacity={0.35} strokeDasharray="2 3" />
+                  {x0 >= 0 && <text x={x0 + 3} y={y1 - 3} className="pc-smc">OB</text>}</g>;
+              })}
+              {smc.breaks.map((k) => {
+                const x1 = x(k.i), x0 = Math.max(0, x(k.i - 10));
+                if (x1 < 0 || x0 > PW) return null;
+                const yy = y(k.price), col = k.dir === "up" ? "#26A69A" : "#EF5350";
+                return <g key={`b${k.i}`}><line x1={x0} x2={x1} y1={yy} y2={yy} stroke={col} strokeWidth={1} strokeDasharray="4 2" />
+                  <text x={(x0 + x1) / 2} y={k.dir === "up" ? yy - 3 : yy + 10} textAnchor="middle" className="pc-smc" style={{ fill: col }}>{k.kind}</text></g>;
+              })}
+            </g>
+          )}
           {zoneBoxes.map((z, i) => (
             <g key={i}>
               <rect x={z.x0} y={z.y0} width={z.x1 - z.x0} height={Math.max(2, z.y1 - z.y0)} fill={z.kind === "supply" ? "#EF5350" : "#26A69A"} fillOpacity={0.12} stroke={C.strong} strokeOpacity={0.45} />

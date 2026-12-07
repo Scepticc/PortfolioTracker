@@ -50,6 +50,15 @@ async function upgrade(env: Env) {
   )`));
   stmts.push(env.DB.prepare("CREATE INDEX IF NOT EXISTS signal_log_sym ON signal_log (symbol, at)"));
   await env.DB.batch(stmts);
+  // v6: the watcher keeps the full signal (levels, trigger, timeframes) for the scanner.
+  const scols = await env.DB.prepare("PRAGMA table_info(signal_state)").all<{ name: string }>();
+  const sHas = new Set(scols.results.map((c) => c.name));
+  const more: D1PreparedStatement[] = [];
+  if (!sHas.has("data")) more.push(env.DB.prepare("ALTER TABLE signal_state ADD COLUMN data TEXT"));
+  if (!sHas.has("trig_at")) more.push(env.DB.prepare("ALTER TABLE signal_state ADD COLUMN trig_at INTEGER"));
+  // v7: hourly open-interest snapshots for crypto perps.
+  more.push(env.DB.prepare("CREATE TABLE IF NOT EXISTS perp_hist (coin TEXT NOT NULL, at INTEGER NOT NULL, oi REAL NOT NULL, funding REAL NOT NULL, price REAL NOT NULL, PRIMARY KEY (coin, at))"));
+  await env.DB.batch(more);
 
   // v3: alerts can be "quant agents" (condition quant_buy). SQLite can't alter a CHECK
   // constraint, so rebuild the table once, copying every existing alert.

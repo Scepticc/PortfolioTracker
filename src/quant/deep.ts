@@ -11,6 +11,7 @@
 // Mechanical analysis of past prices — not financial advice.
 import { atr, bollinger, ema, macd, rsi, sma, type Num } from "../indicators";
 import { mean, quantile, std } from "./stats";
+import { regime, type Regime } from "./edge";
 
 const DAY = 86_400_000;
 
@@ -546,6 +547,7 @@ export interface DeepReport {
   drawdown: { fromAth: number; fromHi52: number; daysSinceAth: number | null; ath: number };
   rs: { bench: string; d3m: number | null; d6m: number | null; rsAboveMa: boolean | null } | null;
   analog: Analog | null; seasons: Season[];
+  regime: Regime | null;
   checklist: Check[]; verdict: { score: number; label: string; tone: "up" | "flat" | "down"; text: string };
   chart: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[]; s50: Num[]; s200: Num[]; ema21: Num[] };
 }
@@ -663,6 +665,8 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
     { ok: analog ? analog.h20.med > analog.base20.med && analog.h20.win >= 0.5 : null, text: analog ? `In ${analog.n} similar past setups price was up ${Math.round(analog.h20.win * 100)}% of the time after 20 days (median ${(analog.h20.med * 100).toFixed(1)}%)` : "Not enough history for similar-setup statistics", weight: 2 },
     { ok: plan.targets[0] ? plan.targets[0].rr >= 2 : null, text: plan.targets[0] ? `Reward/risk to the first target: ${plan.targets[0].rr.toFixed(1)}×${plan.targets[0].rr >= 2 ? "" : " (below the 2× rule of thumb)"}` : "No target", weight: 3 },
   ];
+  const reg = regime(benchS, benchName);
+  if (reg) checklist.push({ ok: reg.state === "risk-on" ? true : reg.state === "risk-off" ? false : null, text: `Market: ${reg.text}`, weight: 2 });
   if (rs) checklist.push({ ok: rs.d3m === null ? null : rs.d3m > 0, text: rs.d3m === null ? "Relative strength unknown" : `${rs.d3m > 0 ? "Outperformed" : "Underperformed"} ${/^(S&P|Nasdaq)/.test(rs.bench) ? "the " : ""}${rs.bench} by ${Math.abs(rs.d3m * 100).toFixed(1)} pts over 3 months`, weight: 2 });
   // Most important first; the score weighs each check by importance, so a strong support line
   // and a sound reward/risk count three times as much as a single candle pattern.
@@ -688,7 +692,7 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
     structure: { trend, text: tText, adx: ad.adx[k], pdi: ad.pdi[k], mdi: ad.mdi[k], maStack: ordered, s200Slope, sma20: s20[k], sma50: s50[k], sma200: s200[k], ema21: e21[k], wk200: w200 ?? null },
     momentum: { rsi: r[k], stochK: st.k[k], stochD: st.d[k], macdHist: m.hist[k], macdCrossDays: crossDays, macdUp, roc1m: roc(21), roc3m: roc(63), roc6m: roc(126), divergences: divs },
     volatility: { atrPctile: percentileRank(atrPcts, A / price), hv20: hv20d * Math.sqrt(ppy), hv100: hv100d * Math.sqrt(ppy), bbWidthPctile: bwP, squeeze: bwP !== null && bwP <= 0.15, move5: mv(5), move20: mv(20) },
-    volume, candles, rs, analog, seasons, checklist,
+    volume, candles, rs, analog, seasons, checklist, regime: reg,
     drawdown: { fromAth: price / ath - 1, fromHi52: price / hi52 - 1, daysSinceAth: athT === null ? null : Math.round((b.t[k] - athT) / DAY), ath },
     verdict: { score, label, tone: toneV, text },
     chart: { t: sl(b.t), o: sl(b.o), h: sl(b.h), l: sl(b.l), c: sl(b.c), v: sl(b.v), s50: sl(s50), s200: sl(s200), ema21: sl(e21) },

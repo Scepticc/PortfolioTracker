@@ -2,9 +2,10 @@
 // indicator, and the trade plan for the selected asset. Phones show the list first and open
 // the chart on tap. Mechanical analysis of past prices, not financial advice.
 import { useEffect, useMemo, useState } from "react";
-import { api, type PerpData, type QuantItem, type QuantSignal, type Series } from "../../api";
+import { api, type PerpData, type ScanItem, type Series } from "../../api";
 import { toBars } from "../../quant/deep";
 import { ema, resample, resampleMs, rsi, sma } from "../../quant/ta";
+import { edge, mtf, smc, trigger, type Mtf, type Trigger } from "../../quant/edge";
 import { DEFAULT_IND, ProChart, type ChartLine, type ChartZone, type IndKey } from "../../components/ProChart";
 import { Empty, ErrorNote, Spinner } from "../../components/ui";
 import { IBell, IDown, IRefresh } from "../../components/Icons";
@@ -13,14 +14,13 @@ import { compact, money, ticker } from "../../format";
 import { useDesktop } from "../../hooks";
 import { Details, TrackLine, pc0, useReport, usePlan, useTrackRecord, withLivePrice, type Meta } from "./Analysis";
 import { pctS } from "./shared";
-import { useSignals } from "./signals";
+import { distToBuy, useScanner } from "./signals";
 import type { DeepReport } from "../../quant/deep";
 
 type Tf = "1H" | "4H" | "1D" | "3D" | "1W";
 const HOUR = 3_600_000;
 const TF_MS: Record<Tf, number> = { "1H": HOUR, "4H": 4 * HOUR, "1D": 24 * HOUR, "3D": 72 * HOUR, "1W": 168 * HOUR };
 const TFS: Tf[] = ["1H", "4H", "1D", "3D", "1W"];
-const SIG_TONE: Record<QuantSignal, string> = { strong_buy: "sb", buy: "b", hold: "h", weak: "w", avoid: "a" };
 
 const ls = {
   get<T>(k: string, d: T): T { try { const v = localStorage.getItem(k); return v ? { ...d, ...JSON.parse(v) } : d; } catch { return d; } },
@@ -38,34 +38,63 @@ function Spark({ c }: { c: number[] }) {
   return <svg width={80} height={28} aria-hidden="true"><path d={d} fill="none" stroke={xs[xs.length - 1] >= xs[0] ? "#26A69A" : "#EF5350"} strokeWidth={1.4} /></svg>;
 }
 
-function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useSignals>; current: string | null; compact: boolean }) {
+const TONE_CLS: Record<string, string> = { up: "b", flat: "h", down: "a" };
+type Filter = "all" | "setups" | "held";
+
+/** One line under the symbol: what matters right now for this asset. */
+function scanStatus(x: ScanItem) {
+  const s = x.signal;
+  if (x.noData) return "Not enough history yet";
+  if (!s) return "Checking…";
+  const t = s.trigger?.state, d = distToBuy(x);
+  if (t === "triggered") return `⚡ Entry trigger${s.trigger?.entry ? ` at ${short(s.trigger.entry)}` : ""}`;
+  if (t === "armed") return s.tone === "down" ? "At the buy zone · daily trend down, bounce only" : "At the buy zone · waiting for the 1H turn";
+  if (t === "failed") return "Buy zone broke · wait for a reclaim";
+  if (s.tone === "up" && d !== null) return `${(d * 100).toFixed(1)}% above buy 1 (${short(s.b1)})`;
+  if (s.mtf?.length) return `Trend ${s.mtf.map((m) => `${m.tf} ${m.trend === "up" ? "↑" : m.trend === "down" ? "↓" : "→"}`).join(" ")}`;
+  return s.text ?? "";
+}
+
+function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useScanner>; current: string | null; compact: boolean }) {
   const { navigate } = useApp();
-  const status = (q: QuantItem) => ((q.reasons ?? []).find((r) => r.tone === (q.score >= 0 ? "up" : "down")) ?? q.reasons?.[0])?.text ?? "";
+  const [filter, setFilter] = useState<Filter>(() => ls.get("quant.filter", { v: "all" as Filter }).v);
+  useEffect(() => ls.set("quant.filter", { v: filter }), [filter]);
+  const rows = sig.sorted.filter((x) => filter === "all" || (filter === "held" ? x.held : x.signal?.trigger?.state === "triggered" || (x.signal?.tone !== "down" && (x.signal?.tone === "up" || x.signal?.trigger?.state === "armed"))));
+  const triggers = sig.sorted.filter((x) => x.signal?.trigger?.state === "triggered").length;
   return (
     <aside className={`tw ${compact ? "compact" : ""}`} aria-label="Watchlist">
+      <div className="tw-filter" role="tablist" aria-label="Filter">
+        {([["all", "All"], ["setups", "Buy setups"], ["held", "Held"]] as [Filter, string][]).map(([k, l]) => (
+          <button key={k} type="button" role="tab" aria-selected={filter === k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>
+        ))}
+        {triggers > 0 && <span className="tw-trig">⚡ {triggers} trigger{triggers > 1 ? "s" : ""}</span>}
+      </div>
       <div className="tw-head">
         <span className="tw-col">SYMBOL</span>{!compact && <span className="tw-col">TREND</span>}<span className="tw-col r">LAST</span><span className="tw-col r">SIGNAL</span>
       </div>
       <ErrorNote error={sig.err} />
-      {sig.list && sig.list.items.length === 0 && <Empty>Star assets in Markets (or turn on holdings below) to fill your watchlist.</Empty>}
+      {sig.data && sig.data.items.length === 0 && <Empty>Star assets in Markets (or turn on holdings below) to fill your watchlist.</Empty>}
+      {!sig.data && !sig.err && <div className="center pad"><Spinner /></div>}
       <ul>
-        {sig.sorted.map((q) => (
-          <li key={q.symbol}>
-            <button type="button" className={`tw-row ${current === q.symbol ? "on" : ""}`} aria-current={current === q.symbol ? "true" : undefined}
-              onClick={() => navigate(`quant/analysis/${encodeURIComponent(q.symbol)}`)}>
-              <span className="tw-sym"><b>{ticker(q.symbol).split(".")[0]}{q.held && <em>held</em>}</b><small>{status(q)}</small></span>
-              {!compact && <Spark c={q.chart?.c ?? []} />}
-              <span className="tw-px"><b>{short(fin(q.livePrice) ? q.livePrice : q.price)}</b><small className={(q.liveChangePct ?? 0) >= 0 ? "u" : "d"}>{chgTxt(fin(q.liveChangePct) ? q.liveChangePct : q.changePct)}</small></span>
-              <span className={`tw-sig ${SIG_TONE[q.signal] ?? "h"}`}>{q.label}<small>{q.score > 0 ? "+" : ""}{q.score}</small></span>
-            </button>
-          </li>
-        ))}
-        {sig.pending.map((s) => <li key={s} className="tw-row loading"><b>{ticker(s)}</b><Spinner /></li>)}
+        {rows.map((x) => {
+          const s = x.signal, t = s?.trigger?.state;
+          return (
+            <li key={x.symbol}>
+              <button type="button" className={`tw-row ${current === x.symbol ? "on" : ""} ${t === "triggered" ? "hot" : ""}`} aria-current={current === x.symbol ? "true" : undefined}
+                onClick={() => navigate(`quant/analysis/${encodeURIComponent(x.symbol)}`)}>
+                <span className="tw-sym"><b>{ticker(x.symbol).split(".")[0]}{x.held && <em>held</em>}</b><small>{scanStatus(x)}</small></span>
+                {!compact && <Spark c={x.spark} />}
+                <span className="tw-px"><b>{short(x.price)}</b><small className={(x.changePct ?? 0) >= 0 ? "u" : "d"}>{chgTxt(x.changePct)}</small></span>
+                {s ? <span className={`tw-sig ${TONE_CLS[s.tone] ?? "h"}`}>{s.label}<small>{s.keyN ? `${s.keyOk}/${s.keyN} key` : `${s.score > 0 ? "+" : ""}${s.score}`}</small></span>
+                  : x.noData ? <span className="tw-sig h">—</span> : <span className="tw-sig h"><Spinner /></span>}
+              </button>
+            </li>
+          );
+        })}
       </ul>
-      {sig.failed.length > 0 && <p className="hint pad-x">Not enough history yet for {sig.failed.map((s) => ticker(s)).join(", ")}.</p>}
       <div className="tw-foot">
-        <label className="check small"><input type="checkbox" checked={!!sig.list?.settings.includeHeld} onChange={(e) => sig.setSetting({ includeHeld: e.target.checked })} /> include holdings</label>
-        <label className="check small"><input type="checkbox" checked={sig.list?.settings.notify ?? true} onChange={(e) => sig.setSetting({ notify: e.target.checked })} /> push when a signal changes</label>
+        <label className="check small"><input type="checkbox" checked={!!sig.data?.settings.includeHeld} onChange={(e) => sig.setSetting({ includeHeld: e.target.checked })} /> include holdings</label>
+        <label className="check small"><input type="checkbox" checked={sig.data?.settings.notify ?? true} onChange={(e) => sig.setSetting({ notify: e.target.checked })} /> push on signal changes and entry triggers</label>
         <button type="button" className="icon-btn" aria-label="Refresh signals" onClick={sig.refresh}><IRefresh size={15} /></button>
       </div>
     </aside>
@@ -107,12 +136,61 @@ function PerpPanel({ p, r }: { p: PerpData; r: DeepReport }) {
       <div><span>Crowding</span><b className={crowd.c}>{crowd.t}</b></div>
       {p.funding7d !== null && <div><span>Funding, 7-day avg</span><b>{fundTxt(p.funding7d)}</b></div>}
       <div><span>Open interest</span><b>{compact(p.openInterestUsd, "USD")} <small className="muted">· 24h vol {compact(p.dayVolumeUsd, "USD")}</small></b></div>
+      {p.oi && (p.oi.ch24 !== null || p.oi.ch7d !== null) && <div><span>Open interest change</span><b>{p.oi.ch24 !== null ? `24h ${pctS(p.oi.ch24)}` : ""}{p.oi.ch24 !== null && p.oi.ch7d !== null ? " · " : ""}{p.oi.ch7d !== null ? `7d ${pctS(p.oi.ch7d)}` : ""}</b></div>}
+      {p.oi && <p className={`tp-oi ${p.oi.tone}`}>{p.oi.reading}</p>}
       <div><span>Long liquidations below</span><b className="o">{L ? `${short(L.price)} · ${pctS(L.dist)}` : "—"}</b></div>
       <div><span>Short liquidations above</span><b className="c">{S ? `${short(S.price)} · ${pctS(S.dist)}` : "—"}</b></div>
       {p.walls.bid && <div><span>Biggest bid wall</span><b className="u">{short(p.walls.bid.price)} · {compact(p.walls.bid.usd, "USD")}</b></div>}
       {p.walls.ask && <div><span>Biggest ask wall</span><b className="d">{short(p.walls.ask.price)} · {compact(p.walls.ask.usd, "USD")}</b></div>}
       {notes.map((n) => <p key={n} className="tp-note">{n}</p>)}
       <p className="hint">Liquidation levels are estimated from traded volume and common leverage; exchanges don't publish them.</p>
+    </div>
+  );
+}
+
+const TRIG_TONE: Record<Trigger["state"], string> = { idle: "", armed: "warn", triggered: "u", failed: "d" };
+/** Hourly entry trigger at the buy zone. */
+function TriggerBlock({ t, t1 }: { t: Trigger; t1: number | null }) {
+  const rr = t.entry !== null && t.stop !== null && t1 !== null && t.entry > t.stop ? (t1 - t.entry) / (t.entry - t.stop) : null;
+  return (
+    <div className={`tp-trig ${t.state}`} aria-label="Entry trigger">
+      <span className="label">Entry trigger · 1H</span>
+      <div><b className={`tp-pill ${TRIG_TONE[t.state]}`}>{t.label}</b>{rr !== null && <span className="mono">{rr.toFixed(1)}× to target 1</span>}</div>
+      <p>{t.text}</p>
+      {t.reasons.length > 0 && <ul>{t.reasons.map((x) => <li key={x}>{x}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** Trend on each timeframe and how well they agree. */
+function MtfBlock({ m }: { m: Mtf }) {
+  const arrow = (x: string) => (x === "up" ? "↑" : x === "down" ? "↓" : "→");
+  return (
+    <div className="tp-mtf" aria-label="Timeframes">
+      <span className="label">Timeframes</span>
+      <div className="tp-mtf-row">
+        {m.rows.map((r) => (
+          <div key={r.tf} className={r.trend === "up" ? "u" : r.trend === "down" ? "d" : ""}>
+            <small>{r.tf}</small><b>{arrow(r.trend)}</b><small className="muted">RSI {r.rsi === null ? "—" : r.rsi.toFixed(0)}</small>
+          </div>
+        ))}
+      </div>
+      <p>{m.text}</p>
+    </div>
+  );
+}
+
+/** Expected value per trade from the replayed track record. */
+function EdgeBlock({ e, loading }: { e: ReturnType<typeof edge>; loading: boolean }) {
+  return (
+    <div className="tp-edge" aria-label="Expected value">
+      <span className="label">Edge</span>
+      {loading ? <p className="muted">Working out the expected value from past signals…</p> : (
+        <>
+          <div><b className={e.r === null ? "" : e.r >= 0 ? "u" : "d"}>{e.r === null ? "—" : `${e.r >= 0 ? "+" : "−"}${Math.abs(e.r).toFixed(2)}R`}</b><span className="muted">per trade</span></div>
+          <p>{e.text}</p>
+        </>
+      )}
     </div>
   );
 }
@@ -124,20 +202,22 @@ function ChartView({ symbol, phone }: { symbol: string; phone: boolean }) {
   const { navigate } = useApp();
   const [tf, setTf] = useState<Tf>(() => { const v = ls.get("quant.tf", { v: "1D" as Tf }).v; return TFS.includes(v) ? v : "1D"; });
   const intraday = tf === "1H" || tf === "4H";
-  // Hourly candles (for 1H and 4H): loaded only when needed, refreshed every 5 minutes.
+  // Hourly candles: for the 1H/4H charts, the entry trigger and the 4H trend. Refreshed every 5 minutes.
   const [hourly, setHourly] = useState<{ sym: string; s: Series | null } | null>(null);
   const [hTick, setHTick] = useState(0);
   useEffect(() => {
-    if (!intraday) return;
     const id = setInterval(() => { if (!document.hidden) setHTick((x) => x + 1); }, 5 * 60_000);
     return () => clearInterval(id);
-  }, [intraday]);
+  }, []);
   useEffect(() => {
-    if (!intraday) return;
     let live = true;
     api.assetHistory(symbol, "H1").then((s) => { if (live) setHourly({ sym: symbol, s }); }).catch(() => { if (live) setHourly((h) => (h?.sym === symbol && h.s ? h : { sym: symbol, s: null })); });
     return () => { live = false; };
-  }, [symbol, intraday, hTick]);
+  }, [symbol, hTick]);
+  const hourBars = useMemo(() => {
+    if (!state || !hourly || hourly.sym !== symbol || !hourly.s || hourly.s.c.length < 30) return null;
+    return toBars(withLivePrice(hourly.s, state.live?.price, state.live?.time, HOUR));
+  }, [state, hourly, symbol]);
   const [ind, setInd] = useState<Record<IndKey, boolean>>(() => ({ ...DEFAULT_IND, ...ls.get("quant.ind", DEFAULT_IND) }));
   useEffect(() => ls.set("quant.tf", { v: tf }), [tf]);
   useEffect(() => ls.set("quant.ind", ind), [ind]);
@@ -146,15 +226,23 @@ function ChartView({ symbol, phone }: { symbol: string; phone: boolean }) {
   const bars = useMemo(() => {
     if (!state) return null;
     if (intraday) {
-      if (!hourly || hourly.sym !== symbol || !hourly.s || hourly.s.c.length < 30) return null;
-      const h = toBars(withLivePrice(hourly.s, state.live?.price, state.live?.time, HOUR));
-      return tf === "1H" ? h : resampleMs(h, 4 * HOUR);
+      if (!hourBars) return null;
+      return tf === "1H" ? hourBars : resampleMs(hourBars, 4 * HOUR);
     }
     const d = toBars(state.daily);
     if (tf === "1D") return d;
     if (tf === "3D") return resample(d, 3);
     return state.weekly && state.weekly.c.length > 30 ? toBars(state.weekly) : resample(d, 7);
-  }, [state, tf, intraday, hourly, symbol]);
+  }, [state, tf, intraday, hourBars]);
+  // Signal layers that need more than one timeframe.
+  const extra = useMemo(() => {
+    if (!state?.r) return null;
+    const d = toBars(state.daily), w = state.weekly && state.weekly.c.length > 60 ? toBars(state.weekly) : resample(d, 7);
+    return {
+      trig: trigger(hourBars, state.r),
+      mtf: mtf([["1W", w], ["1D", d], ["4H", hourBars ? resampleMs(hourBars, 4 * HOUR) : null], ["1H", hourBars]]),
+    };
+  }, [state, hourBars]);
 
   return (
     <section className="tc" aria-label="Chart">
@@ -164,14 +252,15 @@ function ChartView({ symbol, phone }: { symbol: string; phone: boolean }) {
         ? <div className="tc-nodata"><Empty>No hourly prices for {ticker(symbol)} right now.</Empty><button type="button" className="pc-btn" onClick={() => setTf("1D")}>Show daily chart</button></div>
         : !state || !bars ? <div className="center pad"><Spinner /><p className="muted small">Loading prices and mapping supply and demand…</p></div>
         : !state.r ? <Empty>Not enough price history for {ticker(symbol)} yet (needs about 6 months).</Empty>
-        : <Loaded meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} track={track} perp={perp ?? null} />}
+        : <Loaded meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} track={track} perp={perp ?? null} extra={extra} />}
     </section>
   );
 }
 
-function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
+function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp, extra }: {
   meta: Meta; r: DeepReport; bars: ReturnType<typeof toBars>; tf: Tf; setTf: (t: Tf) => void;
   ind: Record<IndKey, boolean>; toggle: (k: IndKey) => void; phone: boolean; track: ReturnType<typeof useTrackRecord>; perp: PerpData | null;
+  extra: { trig: Trigger; mtf: Mtf | null } | null;
 }) {
   const { openTx } = useApp();
   const { alertTiers, size, note, levels, alertFor, toggle: toggleAlert, busy, alerts } = usePlan(meta, r);
@@ -192,8 +281,14 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
     ...(P.stop !== null ? [{ price: P.stop, label: `SL ${short(P.stop)}`, color: "#EF5350", dash: true }] : []),
     ...P.targets.map((t, i) => ({ price: t.price, label: `T${i + 1} ${short(t.price)}`, color: "#26A69A", dash: true })),
   ].map((l) => (bellAt(l.price) ? { ...l, label: `🔔 ${l.label}` } : l));
+  const trig = extra?.trig ?? null;
+  const smcData = useMemo(() => smc(bars), [bars]);
   const lines: ChartLine[] = [
     ...planLines,
+    ...(trig?.state === "triggered" && trig.entry !== null && trig.stop !== null ? [
+      { price: trig.entry, label: `ENTRY ${short(trig.entry)}`, color: "#30D158", dash: false },
+      { price: trig.stop, label: `1H SL ${short(trig.stop)}`, color: "#FF453A", dash: true },
+    ] : []),
     ...watching.filter((a) => !planLines.some((l) => Math.abs(a.threshold / l.price - 1) < 0.015))
       .map((a) => ({ price: a.threshold, label: `🔔 ${short(a.threshold)}`, color: "#F7C548", dash: true })),
   ];
@@ -211,7 +306,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
     <>
       <div className="tc-chart">
         <ProChart
-          bars={bars} tfMs={TF_MS[tf]} zones={zones} lines={lines} heat={perp?.liq.bins} ind={ind} onToggle={toggle} fmt={m}
+          bars={bars} tfMs={TF_MS[tf]} zones={zones} lines={lines} heat={perp?.liq.bins} smc={smcData} ind={ind} onToggle={toggle} fmt={m}
           mainHeight={phone ? 380 : 520}
           title={(
             <div className="tc-title">
@@ -244,6 +339,9 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
             </tbody>
           </table>
         )}
+        {trig && <TriggerBlock t={trig} t1={tg?.price ?? null} />}
+        {extra?.mtf && <MtfBlock m={extra.mtf} />}
+        <EdgeBlock e={edge(track.rec?.buy.hitTarget ?? null, track.rec?.buy.n ?? 0, tg?.rr ?? null)} loading={track.rec === undefined} />
         {levels.length > 0 && (
           <div className="tp-alerts" aria-label="Alerts at plan levels">
             <span className="label">Alerts</span>
@@ -287,8 +385,8 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp }: {
 
 export function Terminal({ symbol }: { symbol?: string }) {
   const desktop = useDesktop();
-  const sig = useSignals();
-  const fallback = sig.sorted.find((q) => q.held)?.symbol ?? sig.sorted[0]?.symbol ?? null;
+  const sig = useScanner();
+  const fallback = sig.sorted[0]?.symbol ?? null;
   const current = symbol ?? (desktop ? fallback : null);
   if (!desktop) {
     return current ? <div className="term phone"><ChartView symbol={current} phone key={current} /></div> : <div className="term phone"><Watchlist sig={sig} current={null} compact={false} /></div>;
@@ -297,7 +395,7 @@ export function Terminal({ symbol }: { symbol?: string }) {
     <div className="term">
       <Watchlist sig={sig} current={current} compact />
       <div className="term-main">
-        {current ? <ChartView symbol={current} phone={false} key={current} /> : sig.list && !sig.list.items.length ? <Empty>Star assets in Markets to start.</Empty> : <div className="center pad"><Spinner /></div>}
+        {current ? <ChartView symbol={current} phone={false} key={current} /> : sig.data && !sig.data.items.length ? <Empty>Star assets in Markets to start.</Empty> : <div className="center pad"><Spinner /></div>}
       </div>
     </div>
   );

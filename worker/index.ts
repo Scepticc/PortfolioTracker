@@ -13,6 +13,7 @@ import { autoBackup, backup } from "./backup";
 import { dailyQuant, quant } from "./quant";
 import { signals, watchSignals } from "./signals";
 import { perp } from "./perp";
+import { events, watchEvents } from "./events";
 import { health, recordError, recordOk } from "./health";
 import { verifyAccessJwt } from "./lib/access";
 
@@ -70,6 +71,7 @@ priv.route("/push", push);
 priv.route("/backup", backup);
 priv.route("/quant/signals", signals);
 priv.route("/quant/perp", perp);
+priv.route("/quant/events", events);
 priv.route("/quant", quant);
 priv.route("/health", health);
 app.route("/", priv);
@@ -108,6 +110,7 @@ export default {
         job("backup", autoBackup(env)),
         job("quant", dailyQuant(env)),
         job("signals", watchSignals(env)),
+        job("events", watchEvents(env)),
         // Housekeeping: drop expired sessions and old audit entries.
         env.DB.prepare("DELETE FROM sessions WHERE expires_at < ?").bind(Date.now()).run(),
         env.DB.prepare("DELETE FROM audit_log WHERE at < ?").bind(Date.now() - 180 * 86_400_000).run(),

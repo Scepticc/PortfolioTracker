@@ -58,6 +58,13 @@ async function upgrade(env: Env) {
   if (!sHas.has("trig_at")) more.push(env.DB.prepare("ALTER TABLE signal_state ADD COLUMN trig_at INTEGER"));
   // v7: hourly open-interest snapshots for crypto perps.
   more.push(env.DB.prepare("CREATE TABLE IF NOT EXISTS perp_hist (coin TEXT NOT NULL, at INTEGER NOT NULL, oi REAL NOT NULL, funding REAL NOT NULL, price REAL NOT NULL, PRIMARY KEY (coin, at))"));
+  // v8: events calendar (earnings, ex-dividend, macro) and per-stock earnings history.
+  more.push(env.DB.prepare(`CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY, kind TEXT NOT NULL, symbol TEXT, at INTEGER NOT NULL, title TEXT NOT NULL, detail TEXT NOT NULL,
+    impact INTEGER NOT NULL, session TEXT, estimate INTEGER NOT NULL DEFAULT 0, pushed INTEGER
+  )`));
+  more.push(env.DB.prepare("CREATE INDEX IF NOT EXISTS events_at ON events (at)"));
+  more.push(env.DB.prepare("CREATE TABLE IF NOT EXISTS earn_info (symbol TEXT PRIMARY KEY, updated INTEGER NOT NULL, data TEXT NOT NULL)"));
   await env.DB.batch(more);
 
   // v3: alerts can be "quant agents" (condition quant_buy). SQLite can't alter a CHECK

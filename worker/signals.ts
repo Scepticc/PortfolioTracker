@@ -19,6 +19,8 @@ import { mtf, trigger, type Trigger } from "../src/quant/edge";
 import { resampleMs } from "../src/quant/ta";
 import { perpCoin } from "../src/quant/liq";
 import { snapshotPerps } from "./perp";
+import { eventsFor } from "./events";
+import { eventRisk, reactions } from "../src/quant/events";
 
 const DAY = 86_400_000, HOUR = 3_600_000;
 const PER_RUN = 2;                     // assets analysed per 5-minute cron run
@@ -36,6 +38,7 @@ export interface SignalNow {
   zone: { lo: number; hi: number } | null; status: string; keyOk: number; keyN: number;
   trigger: Pick<Trigger, "state" | "label" | "text" | "reasons" | "entry" | "stop"> | null;
   mtf: { tf: string; trend: string }[]; mtfScore: number; regime: string | null;
+  event: { level: string; text: string; at: number | null } | null;
 }
 
 /** The chart's verdict and hourly trigger for one asset, computed on the server with the live price. */
@@ -50,7 +53,10 @@ export async function signalFor(env: Env, symbol: string, type: string): Promise
   ]);
   const d = withLivePrice(d0, q?.price, q?.time, DAY);
   const w = w0 ? withLivePrice(w0, q?.price, q?.time, 7 * DAY) : null;
-  const r = deepAnalyze(d, w, b, benchSym === "^GSPC" ? "S&P 500" : "Bitcoin");
+  const ev = type === "stock" ? await eventsFor(env, symbol).catch(() => null) : null;
+  const rx = ev?.info?.history.length ? reactions(d.t, d.c, ev.info.history) : [];
+  const risk = ev ? eventRisk(ev.events, symbol, { hasEarnings: true, avgMove: rx.length ? rx.reduce((a, x) => a + Math.abs(x.move), 0) / rx.length : null }) : null;
+  const r = deepAnalyze(d, w, b, benchSym === "^GSPC" ? "S&P 500" : "Bitcoin", { events: risk });
   if (!r) return null;
   const hb = h0 && h0.c.length >= 40 ? toBars(withLivePrice(h0, q?.price, q?.time, HOUR)) : null;
   const tr = trigger(hb, r);
@@ -66,6 +72,7 @@ export async function signalFor(env: Env, symbol: string, type: string): Promise
     trigger: { state: tr.state, label: tr.label, text: tr.text, reasons: tr.reasons, entry: tr.entry, stop: tr.stop },
     mtf: m ? m.rows.map((x) => ({ tf: x.tf, trend: x.trend })) : [], mtfScore: m?.score ?? 0,
     regime: r.regime?.state ?? null,
+    event: risk && risk.level !== "unknown" ? { level: risk.level, text: risk.text, at: risk.next?.at ?? null } : null,
   };
 }
 

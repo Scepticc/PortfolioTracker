@@ -1,7 +1,8 @@
 // Deep quant analysis of one asset: data loading, the trade plan helpers and the full
 // "details" section (orders, key levels, checklist, indicators, odds, seasonality).
 import { useEffect, useMemo, useState } from "react";
-import { api, type Alert, type Series, type SignalLogRow } from "../../api";
+import { api, type Alert, type EventsResult, type Series, type SignalLogRow } from "../../api";
+import { eventRisk } from "../../quant/events";
 import { history } from "../../quant/data";
 import { withLivePrice } from "../../quant/live";
 import { trackRecord, type TrackRecord } from "../../quant/record";
@@ -17,7 +18,7 @@ const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "
 export const pc0 = (v: number | null | undefined) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${Math.round(v * 100)}%`);
 
 export interface Meta { symbol: string; name: string; currency: string; type: string }
-export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null; live: { price: number; time: number } | null; bench: Series | null; benchName: string }
+export interface ReportState { meta: Meta; r: DeepReport | null; daily: Series; weekly: Series | null; live: { price: number; time: number } | null; bench: Series | null; benchName: string; events: EventsResult | null }
 
 const DAY = 86_400_000;
 
@@ -45,17 +46,32 @@ export function useReport(symbol: string | null) {
         ? { symbol, name: known.name, currency: known.currency, type: known.type }
         : { symbol, name: q!.name, currency: q!.currency, type: q!.type };
       const benchSym = meta.type === "crypto" ? (symbol === "BTC-USD" ? "^GSPC" : "BTC-USD") : "^GSPC";
-      const [d0, w0, b] = await Promise.all([history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null)]);
+      const [d0, w0, b, ev] = await Promise.all([
+        history(symbol, "2Y"), history(symbol, "ALL").catch(() => null), history(benchSym, "2Y").catch(() => null),
+        eventsFor(symbol),
+      ]);
       const d = withLivePrice(d0, q?.price, q?.time, DAY);
       const w = w0 ? withLivePrice(w0, q?.price, q?.time, 7 * DAY) : null;
       const benchName = benchSym === "^GSPC" ? "S&P 500" : "Bitcoin";
-      const r = deepAnalyze(d, w, b, benchName);
+      const inf = ev?.info[symbol];
+      const risk = ev && meta.type === "stock" ? eventRisk(ev.events, symbol, { hasEarnings: true, avgMove: inf?.avgMove ?? null }) : null;
+      const r = deepAnalyze(d, w, b, benchName, { events: risk });
       const lq = q && Number.isFinite(q.price) && q.price > 0 ? { price: q.price, time: q.time ?? Date.now() } : null;
-      if (live) setState({ meta, r, daily: d, weekly: w, live: lq, bench: b, benchName });
+      if (live) setState({ meta, r, daily: d, weekly: w, live: lq, bench: b, benchName, events: ev });
     }).catch((e) => live && setErr(e));
     return () => { live = false; };
   }, [symbol, !!list, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   return { state, err };
+}
+
+/** Events for one asset (plus macro), cached for 10 minutes so the per-minute refresh stays cheap. */
+const evCache = new Map<string, { at: number; v: EventsResult | null }>();
+async function eventsFor(symbol: string) {
+  const hit = evCache.get(symbol);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+  const v = await api.events(symbol, 30).catch(() => null);
+  evCache.set(symbol, { at: Date.now(), v });
+  return v;
 }
 
 const records = new Map<string, TrackRecord | null>();

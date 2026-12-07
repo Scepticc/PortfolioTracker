@@ -12,6 +12,7 @@
 import { atr, bollinger, ema, macd, rsi, sma, type Num } from "../indicators";
 import { mean, quantile, std } from "./stats";
 import { regime, type Regime } from "./edge";
+import type { EventRisk } from "./events";
 
 const DAY = 86_400_000;
 
@@ -548,11 +549,12 @@ export interface DeepReport {
   rs: { bench: string; d3m: number | null; d6m: number | null; rsAboveMa: boolean | null } | null;
   analog: Analog | null; seasons: Season[];
   regime: Regime | null;
+  events: EventRisk | null;
   checklist: Check[]; verdict: { score: number; label: string; tone: "up" | "flat" | "down"; text: string };
   chart: { t: number[]; o: number[]; h: number[]; l: number[]; c: number[]; v: number[]; s50: Num[]; s200: Num[]; ema21: Num[] };
 }
 
-export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benchS: SeriesLike | null, benchName = "S&P 500"): DeepReport | null {
+export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benchS: SeriesLike | null, benchName = "S&P 500", opts: { events?: EventRisk | null } = {}): DeepReport | null {
   const b = toBars(dailyS);
   const n = b.c.length;
   if (n < 120) return null;
@@ -668,6 +670,9 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
   const reg = regime(benchS, benchName);
   if (reg) checklist.push({ ok: reg.state === "risk-on" ? true : reg.state === "risk-off" ? false : null, text: `Market: ${reg.text}`, weight: 2 });
   if (rs) checklist.push({ ok: rs.d3m === null ? null : rs.d3m > 0, text: rs.d3m === null ? "Relative strength unknown" : `${rs.d3m > 0 ? "Outperformed" : "Underperformed"} ${/^(S&P|Nasdaq)/.test(rs.bench) ? "the " : ""}${rs.bench} by ${Math.abs(rs.d3m * 100).toFixed(1)} pts over 3 months`, weight: 2 });
+  // Earnings close by: the price can gap straight through the stop, so the risk numbers don't hold.
+  const ev = opts.events ?? null;
+  if (ev && ev.level !== "unknown") checklist.push({ ok: ev.level === "high" ? false : ev.level === "clear" ? true : null, text: ev.text, weight: 2 });
   // Most important first; the score weighs each check by importance, so a strong support line
   // and a sound reward/risk count three times as much as a single candle pattern.
   checklist.sort((a, b2) => b2.weight - a.weight);
@@ -685,6 +690,8 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
   else if (plan.status === "in_zone") { label = "Neutral"; toneV = "flat"; text = `Price is sitting on support, but only ${keyPos} of ${keys.length} key checks are positive. At most a small starter here; keep the rest for the deeper buy levels${plan.tiers.length > 1 ? ` (${plan.tiers.slice(1).map((t) => fmtNum(t.limit)).join(", ")})` : ""}.`; }
   else { label = "Neutral"; toneV = "flat"; text = `Mixed picture. Limit orders at the support levels (${zoneTxt} first) give a better price if it dips.`; }
 
+  if (ev?.level === "high" && toneV === "up") text += ` Earnings ${ev.days !== null && ev.days < 2 ? "are imminent" : "are days away"}: consider waiting for the report or using half size.`;
+
   const tail = n; // the whole daily history (about 2 years) for the chart
   const sl = <T,>(xs: T[]) => xs.slice(-tail);
   return {
@@ -692,7 +699,7 @@ export function deepAnalyze(dailyS: SeriesLike, weeklyS: SeriesLike | null, benc
     structure: { trend, text: tText, adx: ad.adx[k], pdi: ad.pdi[k], mdi: ad.mdi[k], maStack: ordered, s200Slope, sma20: s20[k], sma50: s50[k], sma200: s200[k], ema21: e21[k], wk200: w200 ?? null },
     momentum: { rsi: r[k], stochK: st.k[k], stochD: st.d[k], macdHist: m.hist[k], macdCrossDays: crossDays, macdUp, roc1m: roc(21), roc3m: roc(63), roc6m: roc(126), divergences: divs },
     volatility: { atrPctile: percentileRank(atrPcts, A / price), hv20: hv20d * Math.sqrt(ppy), hv100: hv100d * Math.sqrt(ppy), bbWidthPctile: bwP, squeeze: bwP !== null && bwP <= 0.15, move5: mv(5), move20: mv(20) },
-    volume, candles, rs, analog, seasons, checklist, regime: reg,
+    volume, candles, rs, analog, seasons, checklist, regime: reg, events: ev,
     drawdown: { fromAth: price / ath - 1, fromHi52: price / hi52 - 1, daysSinceAth: athT === null ? null : Math.round((b.t[k] - athT) / DAY), ath },
     verdict: { score, label, tone: toneV, text },
     chart: { t: sl(b.t), o: sl(b.o), h: sl(b.h), l: sl(b.l), c: sl(b.c), v: sl(b.v), s50: sl(s50), s200: sl(s200), ema21: sl(e21) },

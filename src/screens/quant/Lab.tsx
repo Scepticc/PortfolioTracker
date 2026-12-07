@@ -2,9 +2,11 @@
 import { Agents } from "../Agents";
 import { useApp } from "../../context";
 import { Terminal } from "./Terminal";
+import { Calendar } from "./Calendar";
 
 export const QUANT_SECTIONS = [
   { id: "watchlist", label: "Watchlist" },
+  { id: "calendar", label: "Calendar" },
   { id: "agents", label: "Agents" },
 ] as const;
 export type QuantSection = (typeof QUANT_SECTIONS)[number]["id"];
@@ -22,7 +24,7 @@ export function QuantLab({ section, symbol }: { section: QuantSection; symbol?: 
           ))}
         </nav>
       </header>
-      {section === "agents" ? <Agents embedded /> : <Terminal symbol={symbol} />}
+      {section === "agents" ? <Agents embedded /> : section === "calendar" ? <Calendar /> : <Terminal symbol={symbol} />}
     </div>
   );
 }

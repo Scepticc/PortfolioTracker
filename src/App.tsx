@@ -105,7 +105,7 @@ export default function App() {
   const navigate = (p: string) => (location.hash = `/${p}`);
   const [tab, sub, third] = route;
   // Old links (#/agents, #/quant/desk, #/quant/analysis/SYM) keep working.
-  const quantSection: QuantSection = tab === "agents" || sub === "agents" ? "agents" : "watchlist";
+  const quantSection: QuantSection = tab === "agents" || sub === "agents" ? "agents" : sub === "calendar" ? "calendar" : "watchlist";
   const quantSymbol = sub === "analysis" || sub === "watchlist" ? third : undefined;
   const activeTab = tab === "asset" || tab === "flow" ? "markets" : tab === "analytics" || tab === "plan" || tab === "goal" ? "portfolio" : tab === "agents" ? "quant" : TABS.some((t) => t.id === tab) ? tab : "portfolio";
 

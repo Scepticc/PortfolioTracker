@@ -15,6 +15,7 @@ import { useDesktop } from "../../hooks";
 import { Details, TrackLine, pc0, useReport, usePlan, useTrackRecord, withLivePrice, type Meta } from "./Analysis";
 import { pctS } from "./shared";
 import { distToBuy, useScanner } from "./signals";
+import { EventsBlock } from "./Calendar";
 import type { DeepReport } from "../../quant/deep";
 
 type Tf = "1H" | "4H" | "1D" | "3D" | "1W";
@@ -55,6 +56,14 @@ function scanStatus(x: ScanItem) {
   return s.text ?? "";
 }
 
+/** "E 3d": earnings within a week (the watcher flags it). */
+function evChip(s: ScanItem["signal"]) {
+  const e = s?.event;
+  if (!e || e.level !== "high" || !e.at) return null;
+  const d = Math.max(0, Math.round((e.at - Date.now()) / 86_400_000));
+  return <em className="tw-ev" title={e.text}>earnings {d === 0 ? "today" : `${d}d`}</em>;
+}
+
 function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useScanner>; current: string | null; compact: boolean }) {
   const { navigate } = useApp();
   const [filter, setFilter] = useState<Filter>(() => ls.get("quant.filter", { v: "all" as Filter }).v);
@@ -82,7 +91,7 @@ function Watchlist({ sig, current, compact }: { sig: ReturnType<typeof useScanne
             <li key={x.symbol}>
               <button type="button" className={`tw-row ${current === x.symbol ? "on" : ""} ${t === "triggered" ? "hot" : ""}`} aria-current={current === x.symbol ? "true" : undefined}
                 onClick={() => navigate(`quant/analysis/${encodeURIComponent(x.symbol)}`)}>
-                <span className="tw-sym"><b>{ticker(x.symbol).split(".")[0]}{x.held && <em>held</em>}</b><small>{scanStatus(x)}</small></span>
+                <span className="tw-sym"><b>{ticker(x.symbol).split(".")[0]}{x.held && <em>held</em>}{evChip(s)}</b><small>{scanStatus(x)}</small></span>
                 {!compact && <Spark c={x.spark} />}
                 <span className="tw-px"><b>{short(x.price)}</b><small className={(x.changePct ?? 0) >= 0 ? "u" : "d"}>{chgTxt(x.changePct)}</small></span>
                 {s ? <span className={`tw-sig ${TONE_CLS[s.tone] ?? "h"}`}>{s.label}<small>{s.keyN ? `${s.keyOk}/${s.keyN} key` : `${s.score > 0 ? "+" : ""}${s.score}`}</small></span>
@@ -252,15 +261,15 @@ function ChartView({ symbol, phone }: { symbol: string; phone: boolean }) {
         ? <div className="tc-nodata"><Empty>No hourly prices for {ticker(symbol)} right now.</Empty><button type="button" className="pc-btn" onClick={() => setTf("1D")}>Show daily chart</button></div>
         : !state || !bars ? <div className="center pad"><Spinner /><p className="muted small">Loading prices and mapping supply and demand…</p></div>
         : !state.r ? <Empty>Not enough price history for {ticker(symbol)} yet (needs about 6 months).</Empty>
-        : <Loaded meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} track={track} perp={perp ?? null} extra={extra} />}
+        : <Loaded ev={state.events} meta={state.meta} r={state.r} bars={bars} tf={tf} setTf={setTf} ind={ind} toggle={toggle} phone={phone} track={track} perp={perp ?? null} extra={extra} />}
     </section>
   );
 }
 
-function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp, extra }: {
+function Loaded({ ev, meta, r, bars, tf, setTf, ind, toggle, phone, track, perp, extra }: {
   meta: Meta; r: DeepReport; bars: ReturnType<typeof toBars>; tf: Tf; setTf: (t: Tf) => void;
   ind: Record<IndKey, boolean>; toggle: (k: IndKey) => void; phone: boolean; track: ReturnType<typeof useTrackRecord>; perp: PerpData | null;
-  extra: { trig: Trigger; mtf: Mtf | null } | null;
+  extra: { trig: Trigger; mtf: Mtf | null } | null; ev: import("../../api").EventsResult | null;
 }) {
   const { openTx } = useApp();
   const { alertTiers, size, note, levels, alertFor, toggle: toggleAlert, busy, alerts } = usePlan(meta, r);
@@ -341,6 +350,7 @@ function Loaded({ meta, r, bars, tf, setTf, ind, toggle, phone, track, perp, ext
         )}
         {trig && <TriggerBlock t={trig} t1={tg?.price ?? null} />}
         {extra?.mtf && <MtfBlock m={extra.mtf} />}
+        <EventsBlock symbol={meta.symbol} ev={ev} risk={r.events} crypto={meta.type === "crypto"} fundingYr={perp ? perp.funding * 24 * 365 : null} />
         <EdgeBlock e={edge(track.rec?.buy.hitTarget ?? null, track.rec?.buy.n ?? 0, tg?.rr ?? null)} loading={track.rec === undefined} />
         {levels.length > 0 && (
           <div className="tp-alerts" aria-label="Alerts at plan levels">
